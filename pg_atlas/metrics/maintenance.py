@@ -466,9 +466,9 @@ def distinct_release_dates(releases: Sequence[Release] | None) -> list[dt.date]:
     A repo publishing several packages together must count one shipping event
     per date, not gap medians over interleaved per-package records. Records
     without a parseable date prefix are skipped: bare versions carry no
-    cadence information. Go pseudo-versions are excluded by the deps.dev
-    ingestion boundary and removed from existing rows by a data migration;
-    this function does not apply a second version filter.
+    cadence information. Go pseudo-versions and dated Composer dev versions
+    are excluded at ingestion and by data migrations; this function does
+    not apply a second version filter.
     """
 
     dates: set[dt.date] = set()

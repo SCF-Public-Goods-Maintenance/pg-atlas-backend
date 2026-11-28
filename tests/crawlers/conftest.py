@@ -234,3 +234,25 @@ def gh_response(text_body: str, status_code: int = 200, headers: dict[str, str] 
         headers=headers,
         request=httpx2.Request("GET", "https://github.com"),
     )
+
+
+# ---------------------------------------------------------------------------
+# Shared Packagist payload builder (crawler unit and DB tests)
+# ---------------------------------------------------------------------------
+
+
+def packagist_package_payload(name: str, versions: dict[str, str], repo_url: str | None = None) -> dict[str, Any]:
+    """
+    Build a Packagist package payload from ``{version: release time}``, in the given order.
+
+    Each version's payload ``version`` equals its key; a ``repo_url`` becomes every version's git source.
+    """
+    version_payloads: dict[str, Any] = {}
+    for version, released_at in versions.items():
+        payload: dict[str, Any] = {"name": name, "version": version, "time": released_at, "require": {}}
+        if repo_url:
+            payload["source"] = {"url": f"{repo_url}.git", "type": "git", "reference": "HEAD"}
+
+        version_payloads[version] = payload
+
+    return {"package": {"name": name, "versions": version_payloads}}

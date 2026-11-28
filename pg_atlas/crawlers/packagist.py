@@ -178,6 +178,10 @@ class PackagistCrawler(RegistryCrawler):
             version_value = version_payload.get("version")
             release_version = version_value if isinstance(version_value, str) and version_value else version_key
 
+            # Packagist lists every branch as a version dated by its last commit; a branch is not a release.
+            if _is_dev_version(version_key) or _is_dev_version(release_version):
+                continue
+
             released_at = version_payload.get("time")
             release_date = released_at if isinstance(released_at, str) else ""
             releases.append(Release(purl=package_purl, version=release_version, release_date=release_date))

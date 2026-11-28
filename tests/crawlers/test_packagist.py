@@ -13,8 +13,11 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx2
+import pytest
 
 from pg_atlas.crawlers.packagist import PackagistCrawler
+from pg_atlas.db_models.release import Release
+from tests.crawlers.conftest import packagist_package_payload
 
 
 def _response(
@@ -68,9 +71,10 @@ async def test_fetch_package_parses_metadata(
     assert pkg.display_name == "soneso/stellar-php-sdk"
     assert pkg.latest_version == "1.9.4"
     assert pkg.repo_url == "https://github.com/Soneso/stellar-php-sdk.git"
-    assert pkg.releases
-    assert {release.version for release in pkg.releases} >= {"1.9.4", "1.8.0", "dev-main"}
-    assert all(release.purl == "pkg:composer/soneso/stellar-php-sdk" for release in pkg.releases)
+    assert pkg.releases == [
+        Release(purl="pkg:composer/soneso/stellar-php-sdk", version="1.9.4", release_date=""),
+        Release(purl="pkg:composer/soneso/stellar-php-sdk", version="1.8.0", release_date=""),
+    ]
 
 
 async def test_fetch_package_parses_dependencies(
@@ -237,6 +241,7 @@ async def test_dev_only_package(
     pkg = await crawler.fetch_package("example/dev-only-pkg")
 
     assert pkg.latest_version == "dev-main"
+    assert pkg.releases == []
 
 
 async def test_dev_suffix_version_skipped(
@@ -355,3 +360,40 @@ async def test_version_sorting_semver(
     pkg = await crawler.fetch_package("test/semver-pkg")
 
     assert pkg.latest_version == "1.10.0"
+
+
+# ---------------------------------------------------------------------------
+# Release records
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("version_key", "payload_version", "is_release"),
+    [
+        ("1.x-dev", "1.x-dev", False),
+        ("dev-hotfix", "1.3.0", False),
+        ("1.3.0", "1.3.x-dev", False),
+        ("1.3.0-RC1", "1.3.0-RC1", True),
+    ],
+    ids=["dev-suffix", "dev-key", "dev-payload-version", "release-candidate"],
+)
+async def test_fetch_package_stores_tags_and_not_branches_as_releases(
+    mock_http_client: AsyncMock,
+    packagist_downloads_data: dict[str, Any],
+    version_key: str,
+    payload_version: str,
+    is_release: bool,
+) -> None:
+    """A version whose key or payload version is a dev name is a branch, not a release; a tagged pre-release is one."""
+    package_data = packagist_package_payload(
+        "test/versions",
+        {version_key: "2026-11-03T09:00:00+00:00", "1.2.0": "2026-11-01T09:00:00+00:00"},
+    )
+    package_data["package"]["versions"][version_key]["version"] = payload_version
+    mock_http_client.get = AsyncMock(side_effect=[_response(package_data), _response(packagist_downloads_data)])
+    crawler = _make_crawler(mock_http_client)
+    pkg = await crawler.fetch_package("test/versions")
+
+    purl = "pkg:composer/test/versions"
+    candidate = [Release(purl=purl, version=payload_version, release_date="2026-11-03T09:00:00+00:00")] if is_release else []
+    assert pkg.releases == [*candidate, Release(purl=purl, version="1.2.0", release_date="2026-11-01T09:00:00+00:00")]

@@ -37,20 +37,24 @@ from pg_atlas.crawlers.base import (
     RegistryCrawler,
 )
 from pg_atlas.crawlers.github_dependents import GitHubDependentsCrawler
+from pg_atlas.crawlers.packagist import PackagistCrawler
 from pg_atlas.db_models.base import EdgeConfidence, GithubDependentsRunStatus, Visibility
 from pg_atlas.db_models.depends_on import DependsOn
 from pg_atlas.db_models.github_dependents_observation import (
     GithubDependentObservation,
     GithubDependentsCrawlRun,
 )
+from pg_atlas.db_models.release import Release
 from pg_atlas.db_models.repo_vertex import ExternalRepo, Repo, RepoVertex
 from pg_atlas.metrics.active_subgraph import project_active_subgraph
 from pg_atlas.metrics.criticality import compute_criticality
 from pg_atlas.metrics.graph_builder import build_dependency_graph
+from pg_atlas.metrics.maintenance import compute_release_cadence, distinct_release_dates
+from pg_atlas.procrastinate.upserts import find_repo_by_release_purl
 from pg_atlas.routers.common import PaginationParams
 from pg_atlas.routers.repos import get_repo_github_dependents
 from tests.conftest import get_test_database_url
-from tests.crawlers.conftest import gh_entry_row, gh_headers, gh_page, gh_response, gh_selector_page
+from tests.crawlers.conftest import gh_entry_row, gh_headers, gh_page, gh_response, gh_selector_page, packagist_package_payload
 from tests.db_cleanup import SBOM_DB_TABLE_SPECS, capture_snapshot, cleanup_created_rows
 
 pytestmark = pytest.mark.skipif(
@@ -485,6 +489,144 @@ async def test_crawl_result_counts_include_dependency_and_dependent_vertices(
     assert result.vertices_upserted == 3
     assert result.edges_created == 3
     assert result.errors == []
+
+
+# ---------------------------------------------------------------------------
+# Packagist crawler: branch versions and the package identity entry
+# ---------------------------------------------------------------------------
+
+
+def _packagist_crawler(
+    db_session_factory: async_sessionmaker[AsyncSession],
+    package_payloads: list[dict[str, Any]],
+) -> PackagistCrawler:
+    """Build a Packagist crawler whose mocked HTTP client serves one package payload per crawl, in order."""
+
+    remaining = iter(package_payloads)
+
+    def _get(url: str) -> httpx2.Response:
+        """Answer the downloads and dependents endpoints with empty data and the package endpoint with the next payload."""
+
+        data: dict[str, Any]
+        if url.endswith("/downloads.json"):
+            data = {}
+        elif url.endswith("/dependents.json"):
+            data = {"packages": []}
+        else:
+            data = next(remaining)
+
+        return httpx2.Response(status_code=200, json=data, request=httpx2.Request("GET", url))
+
+    client = AsyncMock(spec=httpx2.AsyncClient)
+    client.get = AsyncMock(side_effect=_get)
+
+    return PackagistCrawler(client=client, session_factory=db_session_factory, rate_limit=0.0)
+
+
+async def _seed_packagist_source(
+    db_session_factory: async_sessionmaker[AsyncSession],
+    slug: str,
+    releases: list[Release] | None = None,
+) -> tuple[Repo, str]:
+    """Seed the source repo of a Packagist package; returns (repo, package name)."""
+
+    async with db_session_factory() as session:
+        repo = await _seed_source_repo(
+            session,
+            canonical_id=f"pkg:github/test-org/{slug}",
+            repo_url=f"https://github.com/test-org/{slug}",
+            display_name=slug,
+        )
+        repo.releases = releases
+        await session.commit()
+
+    return repo, f"test-org/{slug}"
+
+
+async def _stored_releases(db_session_factory: async_sessionmaker[AsyncSession], repo_id: int) -> list[Release] | None:
+    """Load the release list stored on one Repo."""
+
+    async with db_session_factory() as session:
+        repo = await session.get(Repo, repo_id)
+        assert repo is not None
+
+        return repo.releases
+
+
+async def test_packagist_dev_only_package_keeps_one_identity_entry(
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """
+    A package with only branches keeps one date-less entry that resolves it and is no shipping event.
+
+    The repo also publishes an npm package, and the second crawl falls back to another branch.
+    """
+
+    suffix = _unique_suffix()
+    npm_release = Release(purl=f"pkg:npm/test-org-other-{suffix}", version="1.0.0", release_date="2026-10-01T08:00:00+00:00")
+    repo, package_name = await _seed_packagist_source(db_session_factory, f"php-dev-only-{suffix}", [npm_release])
+    package_purl = f"pkg:composer/{package_name}"
+    crawler = _packagist_crawler(
+        db_session_factory,
+        [
+            packagist_package_payload(package_name, {"dev-master": "2026-11-20T08:00:00+00:00"}, repo_url=repo.repo_url),
+            packagist_package_payload(package_name, {"dev-main": "2026-11-22T08:00:00+00:00"}, repo_url=repo.repo_url),
+        ],
+    )
+
+    first = await crawler.crawl_and_persist([package_name])
+    after_first = await _stored_releases(db_session_factory, repo.id)
+    second = await crawler.crawl_and_persist([package_name])
+    after_second = await _stored_releases(db_session_factory, repo.id)
+
+    assert first.errors == []
+    assert second.errors == []
+    assert after_first == [npm_release, Release(purl=package_purl, version="dev-master", release_date="")]
+    assert after_second == after_first
+    assert distinct_release_dates(after_second) == [dt.date(2026, 10, 1)]
+
+    async with db_session_factory() as session:
+        assert await find_repo_by_release_purl(package_purl, session=session) == (repo.id, repo.canonical_id, None)
+
+
+async def test_packagist_branches_leave_the_release_cadence_to_tags(
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Branch entries dated between tags do not shorten the stored release cadence."""
+
+    repo, package_name = await _seed_packagist_source(db_session_factory, f"php-cadence-{_unique_suffix()}")
+    package_purl = f"pkg:composer/{package_name}"
+    # tag gaps of 10 and 20 days; each branch is dated between two tags
+    payload = packagist_package_payload(
+        package_name,
+        {
+            "dev-main": "2026-09-25T09:00:00+00:00",
+            "1.12.0": "2026-10-06T09:00:00+00:00",
+            "1.11.0": "2026-09-16T09:00:00+00:00",
+            "1.x-dev": "2026-09-08T09:00:00+00:00",
+            "1.10.0": "2026-09-06T09:00:00+00:00",
+        },
+        repo_url=repo.repo_url,
+    )
+
+    result = await _packagist_crawler(db_session_factory, [payload]).crawl_and_persist([package_name])
+    stored = await _stored_releases(db_session_factory, repo.id)
+    cadence = compute_release_cadence(
+        distinct_release_dates(stored),
+        [],
+        now=dt.datetime(2026, 11, 15, tzinfo=dt.UTC),
+        last_n_events=10,
+        min_events=3,
+    )
+
+    assert result.errors == []
+    assert stored == [
+        Release(purl=package_purl, version="1.12.0", release_date="2026-10-06T09:00:00+00:00"),
+        Release(purl=package_purl, version="1.11.0", release_date="2026-09-16T09:00:00+00:00"),
+        Release(purl=package_purl, version="1.10.0", release_date="2026-09-06T09:00:00+00:00"),
+    ]
+    assert cadence.shipping_events == 3
+    assert cadence.median_gap_days == 15.0
 
 
 # ---------------------------------------------------------------------------
