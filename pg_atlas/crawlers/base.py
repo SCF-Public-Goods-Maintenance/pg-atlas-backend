@@ -20,6 +20,7 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any
 
 import httpx2
@@ -284,8 +285,9 @@ class RegistryCrawler(ABC):
             )
 
         package_releases = crawled.releases
-        # ensure that `crawled.canonical_id` is in the releases
-        if not any(release.purl == crawled.canonical_id for release in package_releases):
+        # ensure that `crawled.canonical_id` is in the releases; a stored entry for it is reused, because
+        # `merge_releases` keys on (purl, version) and a changed `latest_version` would add a second date-less entry
+        if not any(release.purl == crawled.canonical_id for release in chain(package_releases, source_repo.releases or [])):
             package_releases = [
                 Release(
                     purl=crawled.canonical_id,
