@@ -1,5 +1,4 @@
 """
-
 Read deployed Stroopies membership records with unsigned Stellar simulations.
 Store each completed batch separately and reuse its ledger-stamped evidence on
 later local runs. Publish a complete refresh atomically before using it.
@@ -137,7 +136,7 @@ def _write_batch(directory: Path, batch: dict[str, Any]) -> None:
     with NamedTemporaryFile(dir=directory, delete=False) as temporary:
         temp_path = Path(temporary.name)
         try:
-            temporary.write(json.dumps(batch).encode("utf-8"))
+            temporary.write(json.dumps(batch, indent=2, sort_keys=True).encode("utf-8"))
             temporary.flush()
             temp_path.replace(directory / f"{ledger}.json")
         finally:

@@ -1,5 +1,4 @@
 """
-
 Draft PG proposal overrides from open or merged proposals.
 
 This script is intended for human-in-the-loop operation. It reads open pull
@@ -102,7 +101,6 @@ def main() -> int:
         snapshot = cached_snapshot(_STROOPIES_CACHE_DIR, MAINNET_RPC, refresh=args.refresh_stroopies)
     except Exception as exc:
         _print_error(f"Failed to load draft inputs: {exc}")
-
         return 1
 
     merged_overrides: dict[str, dict[str, Any]] = {key: dict(value) for key, value in canonical_overrides.items()}
@@ -114,12 +112,10 @@ def main() -> int:
         docs_repo = gh.get_repo(f"{_DOCS_OWNER}/{_DOCS_REPO}")
     except GithubException as exc:
         _print_error(f"GitHub repository initialization failed: {exc}")
-
         return 1
 
     except Exception as exc:
         _print_error(f"Unexpected GitHub initialization failure: {exc}")
-
         return 1
 
     try:
@@ -130,12 +126,10 @@ def main() -> int:
 
     except GithubException as exc:
         _print_error(f"GitHub {args.source} proposal collection failed: {exc}")
-
         return 1
 
     except Exception as exc:
         _print_error(f"Unexpected {args.source} proposal collection failure: {exc}")
-
         return 1
 
     processed: list[str] = []
@@ -281,7 +275,6 @@ def main() -> int:
         output_path.write_text(output_text, encoding="utf-8")
     except OSError as exc:
         _print_error(f"Failed to write draft file {output_path}: {exc}")
-
         return 1
 
     print(f"Processed proposals: {len(processed)}")
@@ -290,7 +283,6 @@ def main() -> int:
 
     if conflict_count:
         _print_error(f"Resolve {conflict_count} maintainer conflict(s) in the draft before continuing.")
-
         return 1
 
     print("\nReview the generated overrides before applying them through Reference Graph Bootstrap.")

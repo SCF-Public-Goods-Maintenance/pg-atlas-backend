@@ -1,5 +1,4 @@
 """
-
 Extract team-section GitHub profiles and compare them with Stroopies records.
 Keep human decisions visible in the local override draft and distinguish
 unsupported suggestions from changes to previously reviewed declarations.
