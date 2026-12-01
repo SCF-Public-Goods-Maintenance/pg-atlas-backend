@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
-from typing import Annotated, Any, Generic, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, PlainSerializer
+from pydantic import BaseModel, Field, PlainSerializer
 
 from pg_atlas.db_models.base import (
     ActivityStatus,
@@ -81,6 +81,35 @@ class ScfSubmission(BaseModel):
     title: str
 
 
+class StroopiesMaintainerEvidence(BaseModel):
+    """Evidence identifying a maintainer through a Stroopies membership record."""
+
+    source: Literal["stroopies"]
+    token_id: int
+    ledger: int
+
+
+class ProposalMaintainerEvidence(BaseModel):
+    """Evidence identifying a maintainer through a project-page or proposal source."""
+
+    source: Literal["project_page", "proposal"]
+    path: str
+    commit_sha: str
+
+
+MaintainerEvidence = Annotated[
+    StroopiesMaintainerEvidence | ProposalMaintainerEvidence,
+    Field(discriminator="source"),
+]
+
+
+class ProjectMaintainer(BaseModel):
+    """A reviewed GitHub maintainer declaration for a project."""
+
+    github_login: str
+    evidence: list[MaintainerEvidence] | None = None
+
+
 class ProjectMetadata(BaseModel):
     """
     Validates and normalises the ``project_metadata`` JSONB column on ``Project``.
@@ -99,6 +128,8 @@ class ProjectMetadata(BaseModel):
     scf_tranche_completion: str | None = None
     website: str | None = None
     x_profile: str | None = None
+    first_released: str | None = None
+    maintainers: list[ProjectMaintainer] | None = None
     total_awarded_usd: int | float | None = None
     total_paid_usd: int | float | None = None
     awarded_submissions_count: int | None = None

@@ -151,6 +151,29 @@ async def test_get_project_detail_includes_metadata(
     assert len(meta["scf_submissions"]) == 1
     assert meta["scf_submissions"][0]["round"] == "SCF-1"
     assert meta["description"] == "Test alpha project"
+    assert meta["first_released"] == "April 2026"
+    assert meta["maintainers"] == [
+        {
+            "github_login": "alpha-maintainer",
+            "evidence": [
+                {
+                    "source": "project_page",
+                    "path": "docs/projects/alpha.md",
+                    "commit_sha": "4" * 40,
+                }
+            ],
+        },
+        {
+            "github_login": "stroopies-maintainer",
+            "evidence": [
+                {
+                    "source": "stroopies",
+                    "token_id": 1,
+                    "ledger": 65680233,
+                }
+            ],
+        },
+    ]
     assert data["active_contributors_30d"] == 1
     assert data["active_contributors_90d"] == 2
 
@@ -185,6 +208,8 @@ async def test_get_project_detail_normalizes_metadata(
     meta = resp.json()["metadata"]
     assert meta["scf_submissions"] == []
     assert meta["description"] is None
+    assert meta["first_released"] is None
+    assert meta["maintainers"] is None
 
 
 async def test_get_project_detail_no_contributions_returns_zero_activity(
