@@ -146,6 +146,29 @@ async def seeded_client() -> AsyncGenerator[tuple[AsyncClient, dict[str, Any]], 
                 "scf_submissions": [{"round": "SCF-1", "title": "Alpha funding"}],
                 "description": "Test alpha project",
                 "website": "https://alpha.example.com",
+                "first_released": "April 2026",
+                "maintainers": [
+                    {
+                        "github_login": "alpha-maintainer",
+                        "evidence": [
+                            {
+                                "source": "project_page",
+                                "path": "docs/projects/alpha.md",
+                                "commit_sha": "4" * 40,
+                            }
+                        ],
+                    },
+                    {
+                        "github_login": "stroopies-maintainer",
+                        "evidence": [
+                            {
+                                "source": "stroopies",
+                                "token_id": 1,
+                                "ledger": 65680233,
+                            }
+                        ],
+                    },
+                ],
             },
         )
         project_b = Project(
