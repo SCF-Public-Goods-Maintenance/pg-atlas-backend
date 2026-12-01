@@ -21,6 +21,27 @@ daoip-5:scf:project:.net_stellar_sdk:
     description: ".NET Stellar SDK that supports API backends with Horizon and Soroban."
     website: "https://beans-bv.github.io/dotnet-stellar-sdk/"
     first_released: "April 2018"
+    maintainers:
+      - github_login: "cuongph87"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-net-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "jopmiddelkamp"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-net-sdk.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "michaelpham-rgb"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-net-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "wouter1986"
+        evidence:
+          - source: "stroopies"
+            token_id: 26
+            ledger: 65680233
 
 daoip-5:scf:project:flutter_stellar_sdk:
   display_name: "Stellar Flutter SDK"
@@ -34,6 +55,17 @@ daoip-5:scf:project:flutter_stellar_sdk:
       Soroban smart contract support, and implements 21 Stellar Ecosystem Proposals (SEPs) across iOS, Android, and web."
     website: "https://github.com/Soneso/stellar_flutter_sdk"
     first_released: "June 2020"
+    maintainers:
+      - github_login: "christian-rogobete"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-flutter-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "ngybnc"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-flutter-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:java_stellar_sdk:
   display_name: "Java Stellar SDK"
@@ -48,6 +80,15 @@ daoip-5:scf:project:java_stellar_sdk:
       with Android support and implementations of several Stellar Ecosystem Proposals."
     website: "https://github.com/lightsail-network/java-stellar-sdk"
     first_released: "November 2015"
+    maintainers:
+      - github_login: "overcat"
+        evidence:
+          - source: "stroopies"
+            token_id: 4
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/java-stellar-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:kmp_stellar_sdk:
   display_name: "KMP Stellar SDK"
@@ -61,6 +102,17 @@ daoip-5:scf:project:kmp_stellar_sdk:
       Stellar RPC and Horizon, smart contracts, OpenZeppelin smart accounts, and 20 SEPs."
     website: "https://developers.stellar.org/docs/tools/sdks/client-sdks#kotlin-multiplatform-sdk"
     first_released: "October 2025"
+    maintainers:
+      - github_login: "christian-rogobete"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/kmp-stellar-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "ngybnc"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/kmp-stellar-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:lumen_loop:
   display_name: "Lumen Loop"
@@ -76,6 +128,17 @@ daoip-5:scf:project:lumen_loop:
       media, jobs and governance, published free and machine-readable."
     website: "https://lumenloop.com"
     first_released: "March 2024"
+    maintainers:
+      # reject: kalepail
+      # reject: tupui
+      - github_login: "rawritude"
+        evidence:
+          - source: "stroopies"
+            token_id: 8
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/lumen-loop.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
 
 daoip-5:scf:project:obsrvr_radar:
   display_name: "OBSRVR Radar"
@@ -90,6 +153,9 @@ daoip-5:scf:project:obsrvr_radar:
       network health insights."
     website: "https://radar.withobsrvr.com"
     first_released: "June 2025"
+    maintainers:
+      # reject: withobsrvr
+      - github_login: "tmosleyIII"
 
 daoip-5:scf:project:opengrants:
   display_name: "OpenGrants"
@@ -104,6 +170,14 @@ daoip-5:scf:project:opengrants:
       data set, including all completed SCF rounds."
     website: "https://opengrants.daostar.org/"
     first_released: "September 2025"
+    maintainers:
+      # reject: rashmivabbigeri
+      # reject: samccarthy27
+      - github_login: "rashmi-278"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/opengrants.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
 
 daoip-5:scf:project:pg_atlas:
   display_name: "PG Atlas"
@@ -121,6 +195,20 @@ daoip-5:scf:project:pg_atlas:
       decisions."
     website: "https://pgatlas.xyz"
     first_released: "April 2026"
+    maintainers:
+      - github_login: "aolieman"
+        evidence:
+          - source: "stroopies"
+            token_id: 1
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/pg-atlas.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "utilitycoder"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/pg-atlas.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
 
 daoip-5:scf:project:python_stellar_sdk:
   display_name: "Python Stellar SDK"
@@ -135,6 +223,15 @@ daoip-5:scf:project:python_stellar_sdk:
       with implementations of several Stellar Ecosystem Proposals."
     website: "https://stellar-sdk.readthedocs.io"
     first_released: "October 2016"
+    maintainers:
+      - github_login: "overcat"
+        evidence:
+          - source: "stroopies"
+            token_id: 4
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/py-stellar-base.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:refractorspace:
   display_name: "RefractorSpace"
@@ -148,6 +245,25 @@ daoip-5:scf:project:refractorspace:
     description: "Pending transactions storage and multisig aggregator for Stellar Network."
     website: "https://refractor.space"
     first_released: "March 2021"
+    maintainers:
+      - github_login: "hawthorne-abendsen"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/refractorspace.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "orbitlens"
+        evidence:
+          - source: "stroopies"
+            token_id: 25
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/refractorspace.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "yazadzhy"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/refractorspace.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:rumble_fish_software_development_-_rfp:
   display_name: "Soroban Scan"
@@ -161,6 +277,37 @@ daoip-5:scf:project:rumble_fish_software_development_-_rfp:
       CAP-67 events, and swaps into human-readable transaction views, on mainnet and testnet."
     website: "https://sorobanscan.rumblefish.dev/"
     first_released: "17 July 2026, interest form sent 03 September 2026"
+    maintainers:
+      - github_login: "efem67"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-scan.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "fikoayee"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-scan.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "karolko9"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-scan.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "karolkow435345"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-scan.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "kowalski"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-scan.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "stkrolikiewicz"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-scan.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:rust_soroban_client_library:
   display_name: "Rust Soroban Client Library"
@@ -175,6 +322,12 @@ daoip-5:scf:project:rust_soroban_client_library:
       through Soroban RPC, covering every classic operation and kept current with each protocol upgrade."
     website: "https://docs.rs/soroban-client/latest/soroban_client/"
     first_released: "November 2024"
+    maintainers:
+      - github_login: "rahul-soshte"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/rust-soroban-client-library.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
 
 daoip-5:scf:project:scaffold_stellar:
   display_name: "Stellar Scaffold"
@@ -189,6 +342,27 @@ daoip-5:scf:project:scaffold_stellar:
       modern frontend."
     website: "https://stellarscaffold.org/"
     first_released: "May 2025"
+    maintainers:
+      - github_login: "chadoh"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/scaffold-stellar.md"
+            commit_sha: "bea6180f0c09c6e9ac02a7cf7068869977a152d9"
+      - github_login: "dgetsylver"
+        evidence:
+          - source: "stroopies"
+            token_id: 7
+            ledger: 65680233
+      - github_login: "pselle"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/scaffold-stellar.md"
+            commit_sha: "bea6180f0c09c6e9ac02a7cf7068869977a152d9"
+      - github_login: "zachfedor"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/scaffold-stellar.md"
+            commit_sha: "bea6180f0c09c6e9ac02a7cf7068869977a152d9"
 
 daoip-5:scf:project:scout:
   display_name: "Scout"
@@ -220,6 +394,27 @@ daoip-5:scf:project:solidity_contracts_on_soroban:
     description: "A Solidity compiler for Stellar"
     website: "https://solang.io/"
     first_released: "November 2025"
+    maintainers:
+      - github_login: "abdallah-abdelnaby"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/hyperledger-solang.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "islam-imad"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/hyperledger-solang.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "mohamedbasuony"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/hyperledger-solang.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "salaheldinsoliman"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/hyperledger-solang.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
 
 daoip-5:scf:project:soroban_disassembler_(working_title):
   display_name: "Soroban-ret"
@@ -232,6 +427,25 @@ daoip-5:scf:project:soroban_disassembler_(working_title):
     description: "Compile Rust to WebAssembly, disassemble Soroban contracts, and inspect on-chain bytecode."
     website: "https://stellarsecurityportal.com/dev-tools"
     first_released: "July 2026"
+    maintainers:
+      - github_login: "0xgeorgii"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-ret.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "akercha1"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-ret.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "surfingbowser"
+        evidence:
+          - source: "stroopies"
+            token_id: 14
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/soroban-ret.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:soroban_security_portal:
   display_name: "Soroban Security Portal"
@@ -245,6 +459,21 @@ daoip-5:scf:project:soroban_security_portal:
       an organized fashion."
     website: "https://stellarsecurityportal.com/"
     first_released: "July 2025 (website) September 2025 (all milestones)"
+    maintainers:
+      - github_login: "0xgeorgii"
+      - github_login: "akercha1"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soroban-security-portal.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "surfingbowser"
+        evidence:
+          - source: "stroopies"
+            token_id: 14
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/soroban-security-portal.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:soropg:
   display_name: "SoroPG"
@@ -259,6 +488,12 @@ daoip-5:scf:project:soropg:
       deploy, and interact with Stellar smart contracts with zero local setup."
     website: "https://soropg.com"
     first_released: "May 2025"
+    maintainers:
+      - github_login: "jamesbachini"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/soropg.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
 
 daoip-5:scf:project:stellar_hardware_wallet_support:
   display_name: "Stellar Hardware Wallet Support"
@@ -275,6 +510,15 @@ daoip-5:scf:project:stellar_hardware_wallet_support:
     description: "Hardware wallet integration for Stellar, enabling secure transaction signing on Ledger and Trezor devices."
     website: "https://lightsail.network"
     first_released: "July 2021"
+    maintainers:
+      - github_login: "overcat"
+        evidence:
+          - source: "stroopies"
+            token_id: 4
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/stellar-hardware-wallet-support.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:stellar_ios_mac_sdk:
   display_name: "Stellar iOS SDK"
@@ -288,6 +532,17 @@ daoip-5:scf:project:stellar_ios_mac_sdk:
       Soroban smart contract support, and implements 21 Stellar Ecosystem Proposals (SEPs)."
     website: "https://github.com/Soneso/stellar-ios-mac-sdk"
     first_released: "March 2018"
+    maintainers:
+      - github_login: "christian-rogobete"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-ios-mac-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "ngybnc"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-ios-mac-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:stellar_light:
   display_name: "Stellar Light"
@@ -303,6 +558,8 @@ daoip-5:scf:project:stellar_light:
       code, funding, stablecoins, dev activity, partners, and builders, queryable by humans, tools, and ai agents."
     website: "https://stellarlight.xyz"
     first_released: "Jan 2026"
+    maintainers:
+      - github_login: "theboycoder"
 
 daoip-5:scf:project:stellar_php_sdk:
   display_name: "Stellar PHP SDK"
@@ -316,6 +573,17 @@ daoip-5:scf:project:stellar_php_sdk:
       smart contract support, and implements 23 Stellar Ecosystem Proposals (SEPs)."
     website: "https://github.com/Soneso/stellar-php-sdk"
     first_released: "May 2022"
+    maintainers:
+      - github_login: "christian-rogobete"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-php-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "ngybnc"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-php-sdk.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:stellar_registry:
   display_name: "Stellar Registry"
@@ -334,6 +602,32 @@ daoip-5:scf:project:stellar_registry:
       discover, and deploy Wasm binaries and contract instances, making contracts reusable across the ecosystem like packages."
     website: "https://rgstry.xyz"
     first_released: "March 2026"
+    maintainers:
+      - github_login: "chadoh"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-registry.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "dgetsylver"
+        evidence:
+          - source: "stroopies"
+            token_id: 7
+            ledger: 65680233
+      - github_login: "pselle"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-registry.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "willemneal"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-registry.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
+      - github_login: "zachfedor"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellar-registry.md"
+            commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
 
 daoip-5:scf:project:stellaratlas:
   display_name: "StellarAtlas"
@@ -347,6 +641,20 @@ daoip-5:scf:project:stellaratlas:
       explorer, and historical data APIs for Stellar operators, developers and researchers."
     website: "https://stellaratlas.io"
     first_released: "April 2025"
+    maintainers:
+      - github_login: "huntersides"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/stellaratlas.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "silence48"
+        evidence:
+          - source: "stroopies"
+            token_id: 23
+            ledger: 65680233
+          - source: "project_page"
+            path: "docs/projects/stellaratlas.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
 
 daoip-5:scf:project:stellarchain.io:
   display_name: "Stellarchain"
@@ -360,6 +668,9 @@ daoip-5:scf:project:stellarchain.io:
     description: "Explore the Stellar blockchain - transactions, accounts, contracts, ledgers, assets, markets, and operations."
     website: "https://stellarchain.io"
     first_released: "March 2024"
+    maintainers:
+      - github_login: "devfed1"
+      - github_login: "florincm"
 
 daoip-5:scf:project:tansu_-_soroban_versioning:
   display_name: "Tansu"
@@ -372,3 +683,30 @@ daoip-5:scf:project:tansu_-_soroban_versioning:
     description: "Tansu provides cryptographic proof of code integrity and transparent governance for open-source projects."
     website: "https://tansu.dev"
     first_released: "October 2025"
+    maintainers:
+      # reject: theahaco
+      - github_login: "chadoh"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/tansu-decentralized-project-governance-on-stellar.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "dgetsylver"
+        evidence:
+          - source: "stroopies"
+            token_id: 7
+            ledger: 65680233
+      - github_login: "hugo-heer"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/tansu-decentralized-project-governance-on-stellar.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
+      - github_login: "tupui"
+        evidence:
+          - source: "stroopies"
+            token_id: 0
+            ledger: 65680233
+      - github_login: "willemneal"
+        evidence:
+          - source: "project_page"
+            path: "docs/projects/tansu-decentralized-project-governance-on-stellar.md"
+            commit_sha: "859209f28b4c822440cc58769ec85716f2f373ad"
