@@ -1,6 +1,5 @@
 """
-
-Exercise the local D4 reviewer workflow with proposal excerpts, simulated
+Exercise the local overrides reviewer workflow with proposal excerpts, simulated
 Stroopies batches, and both GitHub collection modes.
 
 SPDX-FileCopyrightText: 2026 PG Atlas contributors
@@ -222,12 +221,60 @@ def test_manual_maintainer_can_coexist_with_source_backed_entry() -> None:
     assert removals == {}
 
 
+@pytest.mark.parametrize(
+    ("ledger", "message"),
+    [
+        ("65767020", "ledger is not an integer"),
+        (65_767_019, "predates mainnet ledger 65767020"),
+    ],
+)
+def test_stroopies_rejects_invalid_or_stale_ledgers(ledger: Any, message: str) -> None:
+    """Reject malformed and stale ledgers with distinct errors."""
+    from pg_atlas.ingestion import stroopies
+
+    with pytest.raises(ValueError, match=message):
+        stroopies._record({"ledger": ledger, "xdr": "unused"})
+
+
+@pytest.mark.parametrize(
+    ("count", "message"),
+    [
+        ("32", "next_token_id is not an integer"),
+        (31, "reports fewer than 32 tokens"),
+    ],
+)
+def test_stroopies_rejects_invalid_or_incomplete_token_counts(
+    monkeypatch: pytest.MonkeyPatch, count: Any, message: str
+) -> None:
+    """Reject malformed and incompletely migrated token ranges distinctly."""
+    from pg_atlas.ingestion import stroopies
+
+    def decoded_record(_raw: dict[str, Any]) -> dict[str, Any]:
+        return {"next_token_id": count}
+
+    monkeypatch.setattr(stroopies, "_record", decoded_record)
+    with pytest.raises(ValueError, match=message):
+        stroopies._token_count({})
+
+
+def test_stroopies_accepts_minimum_population(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Accept the first complete token population at the documented boundary."""
+    from pg_atlas.ingestion import stroopies
+
+    def decoded_record(_raw: dict[str, Any]) -> dict[str, Any]:
+        return {"next_token_id": stroopies.MIN_STROOPIES_TOKEN_COUNT}
+
+    monkeypatch.setattr(stroopies, "_record", decoded_record)
+    assert stroopies._token_count({}) == stroopies.MIN_STROOPIES_TOKEN_COUNT
+
+
 def test_incremental_read_and_failed_refresh_preserve_valid_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Reuse old tokens, keep incremental batches, and reject incomplete refreshes."""
     from pg_atlas.ingestion import stroopies
 
+    monkeypatch.setattr(stroopies, "MIN_STROOPIES_TOKEN_COUNT", 1)
     rpc = MagicMock()
     rpc.return_value.__enter__.return_value.get_network.return_value.passphrase = stroopies.Network.PUBLIC_NETWORK_PASSPHRASE
     monkeypatch.setattr(stroopies, "SorobanServer", rpc)

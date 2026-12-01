@@ -24,6 +24,8 @@ from pg_atlas.ingestion.declared_maintainers import Member, Snapshot, validate_s
 
 CONTRACT_ID = "CDC5ZX53PWDPVS5AGZPHJ6WHFPB66AZFFEHK4NCFH2AR7ZZQUKOGJFGB"
 MAINNET_RPC = "https://rpc.lightsail.network"
+MIN_MAINNET_LEDGER = 65_767_020
+MIN_STROOPIES_TOKEN_COUNT = 32
 _PUBLIC_SOURCE = StrKey.encode_ed25519_public_key(bytes(32))
 
 
@@ -38,7 +40,7 @@ def _simulate(rpc_url: str, method: str, token_id: int | None = None) -> dict[st
     with SorobanServer(rpc_url, client=RequestsClient(num_retries=1, post_timeout=15)) as rpc:
         response = rpc.simulate_transaction(envelope)
 
-    if response.error or not response.results or len(response.results) != 1 or response.latest_ledger < 1:
+    if response.error or not response.results or len(response.results) != 1:
         raise ValueError(f"Could not read Stroopies {method} for token {token_id}: {response.error or 'missing result'}")
 
     return {"ledger": response.latest_ledger, "xdr": response.results[0].xdr}
@@ -46,8 +48,10 @@ def _simulate(rpc_url: str, method: str, token_id: int | None = None) -> dict[st
 
 def _record(raw: dict[str, Any]) -> dict[str, Any]:
     ledger = raw["ledger"]
-    if not isinstance(ledger, int) or isinstance(ledger, bool) or ledger < 1:
-        raise ValueError("Stroopies response has no valid ledger")
+    if not isinstance(ledger, int):
+        raise ValueError("Stroopies response ledger is not an integer")
+    elif ledger < MIN_MAINNET_LEDGER:
+        raise ValueError(f"Stroopies response ledger predates mainnet ledger {MIN_MAINNET_LEDGER}")
 
     record = scval.to_native(xdr.SCVal.from_xdr(raw["xdr"]))
     if not isinstance(record, dict):
@@ -79,8 +83,10 @@ def _member(token_id: int, raw: dict[str, Any]) -> Member:
 def _token_count(settings: dict[str, Any]) -> int:
     """Read and validate the next unused token ID from a settings response."""
     count = _record(settings)["next_token_id"]
-    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-        raise ValueError("Invalid Stroopies next_token_id")
+    if not isinstance(count, int):
+        raise ValueError("Stroopies next_token_id is not an integer")
+    elif count < MIN_STROOPIES_TOKEN_COUNT:
+        raise ValueError(f"Stroopies reports fewer than {MIN_STROOPIES_TOKEN_COUNT} tokens")
 
     return count
 
@@ -139,7 +145,7 @@ def _write_batch(directory: Path, batch: dict[str, Any]) -> None:
         with temporary:
             temporary.write(json.dumps(batch, indent=2, sort_keys=True).encode("utf-8"))
 
-        temp_path.replace(directory / f"{ledger}.json")
+        temp_path.replace(directory / f"{ledger:_}.json")
     finally:
         temp_path.unlink(missing_ok=True)
 
