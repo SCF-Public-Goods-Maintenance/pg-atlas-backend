@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, cast
@@ -46,7 +45,8 @@ def _simulate(rpc_url: str, method: str, token_id: int | None = None) -> dict[st
 
 
 def _record(raw: dict[str, Any]) -> dict[str, Any]:
-    if type(raw["ledger"]) is not int or raw["ledger"] < 1:
+    ledger = raw["ledger"]
+    if not isinstance(ledger, int) or isinstance(ledger, bool) or ledger < 1:
         raise ValueError("Stroopies response has no valid ledger")
 
     record = scval.to_native(xdr.SCVal.from_xdr(raw["xdr"]))
@@ -63,7 +63,7 @@ def _member(token_id: int, raw: dict[str, Any]) -> Member:
     revoked = record["revoked"]
     if (
         len(github) > 1
-        or type(revoked) is not bool
+        or not isinstance(revoked, bool)
         or not isinstance(projects, list)
         or any(not isinstance(project, str) for project in cast(list[object], projects))
     ):
@@ -79,7 +79,7 @@ def _member(token_id: int, raw: dict[str, Any]) -> Member:
 def _token_count(settings: dict[str, Any]) -> int:
     """Read and validate the next unused token ID from a settings response."""
     count = _record(settings)["next_token_id"]
-    if type(count) is not int or count < 0:
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
         raise ValueError("Invalid Stroopies next_token_id")
 
     return count
@@ -95,7 +95,7 @@ def _decode_batch(batch: dict[str, Any]) -> list[Member]:
     _token_count(after)
     start = batch["start_token_id"]
     records = batch["members"]
-    if type(start) is not int or not 0 <= start <= count or len(records) != count - start:
+    if not isinstance(start, int) or isinstance(start, bool) or not 0 <= start <= count or len(records) != count - start:
         raise ValueError("Stroopies cache contains an incomplete batch")
 
     members = [_member(token_id, raw) for token_id, raw in enumerate(records, start)]
@@ -108,7 +108,7 @@ def _decode_batch(batch: dict[str, Any]) -> list[Member]:
 
 
 def _load_members(directory: Path) -> list[Member]:
-    """Load contiguous batches starting at the most recent full snapshot."""
+    """Load the newest full-refresh batch and its contiguous incremental batches."""
     batches: list[dict[str, Any]] = []
     for path in sorted(directory.glob("*.json"), key=lambda path: int(path.stem), reverse=True):
         batch = json.loads(path.read_bytes())
@@ -133,14 +133,15 @@ def _write_batch(directory: Path, batch: dict[str, Any]) -> None:
     """Publish a validated batch atomically, leaving existing files intact on failure."""
     directory.mkdir(parents=True, exist_ok=True)
     ledger = batch["settings_before"]["ledger"]
-    with NamedTemporaryFile(dir=directory, delete=False) as temporary:
-        temp_path = Path(temporary.name)
-        try:
+    temporary = NamedTemporaryFile(dir=directory, delete=False)
+    temp_path = Path(temporary.name)
+    try:
+        with temporary:
             temporary.write(json.dumps(batch, indent=2, sort_keys=True).encode("utf-8"))
-            temporary.flush()
-            temp_path.replace(directory / f"{ledger}.json")
-        finally:
-            temp_path.unlink(missing_ok=True)
+
+        temp_path.replace(directory / f"{ledger}.json")
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def cached_snapshot(directory: Path, rpc_url: str, *, refresh: bool) -> Snapshot:
@@ -160,8 +161,11 @@ def cached_snapshot(directory: Path, rpc_url: str, *, refresh: bool) -> Snapshot
         return validate_snapshot(Snapshot(before["ledger"], 0, count, cached))
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = pool.map(partial(_simulate, rpc_url, "member"), range(start, count))
-        members = list(tqdm(results, total=count - start, desc="Stroopies members"))
+        futures = {pool.submit(_simulate, rpc_url, "member", token_id): token_id for token_id in range(start, count)}
+        completed = tqdm(as_completed(futures), total=len(futures), desc="Stroopies members")
+        members_by_id = {futures[future]: future.result() for future in completed}
+
+    members = [members_by_id[token_id] for token_id in range(start, count)]
 
     after = _simulate(rpc_url, "settings")
     if _token_count(after) != count:

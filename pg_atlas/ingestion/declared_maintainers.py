@@ -125,10 +125,11 @@ def _token_logins(token: Any) -> Iterator[str]:
             if login:
                 yield login
 
-        for match in _MENTION.finditer(_PROFILE_URL.sub(" ", text)):
-            login = match[1].lower()
-            if _valid_login(login):
-                yield login
+        if isinstance(token, RawText):
+            for match in _MENTION.finditer(_PROFILE_URL.sub(" ", text)):
+                login = match[1].lower()
+                if _valid_login(login):
+                    yield login
 
         return
 
@@ -235,7 +236,7 @@ def plan_review(
     *,
     token_ledgers: dict[int, int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
-    """Preserve manual entries and recheck sourced entries against current evidence."""
+    """Recheck sourced entries and retain manual entries until a source agrees."""
     ledgers = token_ledgers or {}
     previous = {entry["github_login"].lower(): entry for entry in previous_items}
     current = {entry["github_login"]: entry for entry in active if entry["github_login"] not in rejected}
@@ -258,17 +259,13 @@ def plan_review(
 
         old_refs = {evidence_key(item): item for item in old.get("evidence", [])}
         new = current.get(login)
-        if not old_refs and (new is None or "conflict" not in new):
-            current[login] = old
-            continue
-
         checked = {
             key
             for key, item in old_refs.items()
             if (ledgers.get(item["token_id"], 0) >= item["ledger"] if item["source"] == "stroopies" else key in rechecked)
         }
         if new is None:
-            if old_refs.keys() <= checked:
+            if old_refs and old_refs.keys() <= checked:
                 removals[login] = "the rechecked sources no longer declare this maintainer"
             else:
                 current[login] = old

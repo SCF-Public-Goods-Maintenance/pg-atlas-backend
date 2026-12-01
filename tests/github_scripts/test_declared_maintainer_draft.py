@@ -8,7 +8,10 @@ SPDX-License-Identifier: MPL-2.0
 """
 
 import json
+from collections.abc import Iterable, Iterator
+from concurrent.futures import Future
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, Mock
@@ -81,7 +84,10 @@ def test_page_candidate_is_active_when_stroopies_has_no_claim() -> None:
 
 
 @pytest.mark.parametrize("source_kind", ["merged", "open"])
-def test_draft_command_records_pinned_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_kind: str) -> None:
+def test_draft_command_records_pinned_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_kind: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Record the pinned evidence, reviewer note, and selective bootstrap IDs."""
     from scripts import draft_pg_proposal_overrides as command
 
     docs_repo = Mock()
@@ -106,7 +112,7 @@ def test_draft_command_records_pinned_revision(tmp_path: Path, monkeypatch: pyte
             "display_name": "Example",
             "activity_status": "live",
             "git_owner_url": "https://github.com/example",
-            "metadata": {"description": "Example project"},
+            "metadata": {"description": "Example project", "maintainers": [{"github_login": "alice"}]},
         }
     }
     monkeypatch.setattr(command, "_load_canonical_overrides", lambda: (template, overrides))
@@ -120,7 +126,10 @@ def test_draft_command_records_pinned_revision(tmp_path: Path, monkeypatch: pyte
     assert [args.kwargs["ref"] for args in docs_repo.get_contents.call_args_list] == (
         [sha, sha] if source_kind == "merged" else [sha]
     )
-    draft = _yaml_load(output.read_text(encoding="utf-8"))
+    output_text = output.read_text(encoding="utf-8")
+    assert "@alice: source evidence now supports this manual declaration." in output_text
+    assert f"Reference Graph Bootstrap with:\n{_PROJECT}" in capsys.readouterr().out
+    draft = _yaml_load(output_text)
     source = "project_page" if source_kind == "merged" else "proposal"
     assert draft[_PROJECT]["metadata"]["maintainers"] == [
         {"github_login": "alice", "evidence": [{**_PAGE, "source": source, "commit_sha": sha}]},
@@ -171,18 +180,19 @@ def test_review_only_removes_entries_when_supporting_sources_were_rechecked() ->
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("- GitHub: <https://github.com/rawritude>", ["rawritude"]),
-        ("Rashmi – github: https://github.com/Rashmi-278, discord: other", ["rashmi-278"]),
-        ("- GitHub: @Utilitycoder", ["utilitycoder"]),
-        ("GitHub: https://github.com/rahul-soshte Discord: other", ["rahul-soshte"]),
+        ("- GitHub: <https://github.com/example-orbit>", ["example-orbit"]),
+        ("Fictional Lead – github: https://github.com/Example-River, discord: other", ["example-river"]),
+        ("- GitHub: @Example-North", ["example-north"]),
+        ("GitHub: https://github.com/example-willow Discord: other", ["example-willow"]),
         (
-            "https://github.com/salaheldinsoliman @mohamedbasuony "
-            "<https://github.com/abdallah-abdelnaby> [Islam](https://github.com/Islam-Imad)",
-            ["abdallah-abdelnaby", "islam-imad", "mohamedbasuony", "salaheldinsoliman"],
+            "https://github.com/example-maple @example-pine "
+            "<https://github.com/example-cedar> [Engineer](https://github.com/Example-Ash)",
+            ["example-ash", "example-cedar", "example-maple", "example-pine"],
         ),
         (
-            "- Pam — @pselle • Registry Lead\n- Willem — @willemneal\n- Chad — @chadoh\n- Zach — @zachfedor",
-            ["chadoh", "pselle", "willemneal", "zachfedor"],
+            "- Lead — @example-lark • Registry Lead\n- Reviewer — @example-swift\n"
+            "- Maintainer — @example-finch\n- Designer — @example-tern",
+            ["example-finch", "example-lark", "example-swift", "example-tern"],
         ),
     ],
 )
@@ -190,6 +200,17 @@ def test_detects_reported_team_references(text: str, expected: list[str]) -> Non
     """Recognize the profile forms encountered in the reviewed proposals."""
     markdown = f"## People\n@outside\n## Team and Experience\n{text}\n## Budget\n@also-outside"
     assert project_page_logins(markdown) == expected
+
+
+def test_ignores_tick_escaped_mentions_in_the_team_section() -> None:
+    """An escaped chat handle provides no GitHub identity evidence."""
+    markdown = """
+## Team & Experience
+- Developer. Discord `@example-discord-one`. GitHub @example-github.
+- Reviewer. Discord `@example-discord-two`. [Profile](https://github.com/example-reviewer).
+"""
+
+    assert project_page_logins(markdown) == ["example-github", "example-reviewer"]
 
 
 def test_manual_maintainer_can_coexist_with_source_backed_entry() -> None:
@@ -243,16 +264,37 @@ def test_incremental_read_and_failed_refresh_preserve_valid_cache(
 
     assert {path.name: path.read_bytes() for path in tmp_path.glob("*.json")} == saved
 
-    read.side_effect = [
-        {"next_token_id": 2, "ledger": 301},
-        {"ledger": 301},
-        {"ledger": 301},
-        {"next_token_id": 2, "ledger": 301},
-    ]
+    allow_first_token = Event()
+
+    def refresh_record(_rpc: str, method: str, token_id: int | None = None) -> dict[str, Any]:
+        if method == "settings":
+            return {"next_token_id": 2, "ledger": 301}
+
+        if token_id == 0:
+            assert allow_first_token.wait(timeout=5), "Progress stalled behind the first token"
+
+        return {"ledger": 301, "fixture_token_id": token_id}
+
+    def capture_progress(
+        results: Iterable[Future[dict[str, Any]]], *, total: int, desc: str
+    ) -> Iterator[Future[dict[str, Any]]]:
+        assert total == 2
+        assert desc == "Stroopies members"
+        for index, future in enumerate(results):
+            if index == 0:
+                assert future.result()["fixture_token_id"] == 1
+                allow_first_token.set()
+
+            yield future
+
+    monkeypatch.setattr(stroopies, "_simulate", refresh_record)
+    monkeypatch.setattr(stroopies, "tqdm", capture_progress)
     refreshed = stroopies.cached_snapshot(tmp_path, "https://rpc.example", refresh=True)
     assert [member.ledger for member in refreshed.members] == [301, 301]
     assert [member.ledger for member in stroopies._load_members(tmp_path)] == [301, 301]
     assert {path.name for path in tmp_path.glob("*.json")} == {"301.json"}
+    records = json.loads((tmp_path / "301.json").read_text(encoding="utf-8"))["members"]
+    assert [record["fixture_token_id"] for record in records] == [0, 1]
 
 
 def test_rejection_after_nested_maintainer_evidence() -> None:
@@ -275,16 +317,21 @@ $schema: ../schema-override-project.yml
     assert _reviewer_rejections(template) == {_PROJECT: {"bob"}}
 
 
-def test_manual_maintainer_stays_manual_when_a_source_agrees() -> None:
-    """Keep the manual declaration through source discovery and withdrawal."""
+def test_manual_maintainer_becomes_source_backed_when_a_source_agrees() -> None:
+    """Apply ordinary removal rules after evidence is added to a manual entry."""
     manual = {"github_login": "Alice"}
     sourced = {"github_login": "alice", "evidence": [_PAGE]}
     reads = {("project_page", _PAGE["path"])}
+    untouched, _, untouched_removals = plan_review([manual], [], [], reads, set())
     approved, _, _ = plan_review([manual], [sourced], [], reads, set())
     refreshed, _, removals = plan_review(approved, [], [], reads, set())
+    restored, _, restored_removals = plan_review([manual], [], [], reads, set())
 
-    assert approved == refreshed == [manual]
-    assert removals == {}
+    assert untouched == restored == [manual]
+    assert untouched_removals == restored_removals == {}
+    assert approved == [{"github_login": "Alice", "evidence": [_PAGE]}]
+    assert refreshed == []
+    assert "alice" in removals
 
 
 def test_older_stroopies_cache_cannot_remove_an_approved_maintainer() -> None:

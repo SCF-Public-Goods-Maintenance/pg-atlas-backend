@@ -250,6 +250,12 @@ def main() -> int:
             f"Proposed removal @{login}: {reason}." for login, reason in removals.items()
         )
         previous_by_login = {item["github_login"].lower(): item for item in previous}
+        for item in reviewed:
+            login = item["github_login"].lower()
+            prior = previous_by_login.get(login)
+            if prior is not None and not prior.get("evidence") and item.get("evidence") and "conflict" not in item:
+                review_notes[project_id].append(f"@{login}: source evidence now supports this manual declaration.")
+
         additions = sum(
             "conflict" not in item and previous_by_login.get(item["github_login"].lower()) != item for item in reviewed
         )
@@ -285,7 +291,8 @@ def main() -> int:
         _print_error(f"Resolve {conflict_count} maintainer conflict(s) in the draft before continuing.")
         return 1
 
-    print("\nReview the generated overrides before applying them through Reference Graph Bootstrap.")
+    print("\nTo apply these overrides selectively, run the Reference Graph Bootstrap with:")
+    print(" ".join(processed))
 
     return 0
 
@@ -1039,11 +1046,14 @@ def _order_entry_keys(entry: dict[str, Any]) -> dict[str, Any]:
     return ordered
 
 
-def _comment_lines(value: Any) -> Iterator[str]:
+type _CommentSlot = CommentToken | list[_CommentSlot] | tuple[_CommentSlot, ...] | None
+
+
+def _comment_lines(value: _CommentSlot) -> Iterator[str]:
     """Unpack Ruamel comment slots, which can contain tokens or nested lists."""
     if isinstance(value, CommentToken):
         yield from value.value.splitlines()
-    elif type(value) in (list, tuple):
+    elif isinstance(value, (list, tuple)):
         for item in value:
             yield from _comment_lines(item)
 
