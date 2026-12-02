@@ -18,8 +18,8 @@ maintainers themselves are excluded and counted separately — a maintainer's
 own self-merged PR is not an unanswered request. Maintainer qualification is
 event-specific: comments and submitted reviews require an
 ``OWNER``/``MEMBER``/``COLLABORATOR`` author association or a login on the
-repo's declared maintainer list (``MAINTENANCE_DECLARED_MAINTAINERS``, which
-closes the blind spot where private org membership hides ``MEMBER``);
+project's declared maintainer list, which closes the blind spot where
+private org membership hides ``MEMBER``;
 merge and close timeline events on PRs expose only an actor, so
 a non-bot actor other than the PR author counts — an authorization-based
 proxy (merging or closing another author's PR requires write or triage
@@ -87,7 +87,6 @@ from pg_atlas.metrics.maintenance import (
     compute_backlog,
     compute_responsiveness,
     distinct_release_dates,
-    parse_declared_maintainers,
 )
 from pg_atlas.procrastinate.github_maintenance_persistence import (
     MaintenanceSourceRepoNotFound,
@@ -192,22 +191,6 @@ def external_tracker_declared(owner: str, repo: str) -> bool:
     )
 
     return f"{owner}/{repo}".lower() in declared
-
-
-def _declared_maintainer_logins(owner: str, repo: str) -> frozenset[str]:
-    """
-    Return the declared maintainer logins for this repo (lowercased).
-
-    The association heuristic misses maintainers whose org membership is
-    private (GitHub reports MEMBER only for public memberships), so a
-    per-repo declared list extends it: listed logins qualify as maintainers
-    regardless of reported association. Empty by default, leaving the
-    heuristic as the only rule.
-    """
-
-    declared = parse_declared_maintainers(settings.MAINTENANCE_DECLARED_MAINTAINERS)
-
-    return declared.get(f"{owner}/{repo}".lower(), frozenset())
 
 
 # ---------------------------------------------------------------------------
@@ -593,11 +576,11 @@ def _rate_limit_wait_seconds(exc: GithubException) -> float | None:
 class _MaintenanceCollector:
     """One bounded collection pass over a single repository."""
 
-    def __init__(self, owner: str, repo: str, *, now: dt.datetime) -> None:
+    def __init__(self, owner: str, repo: str, *, now: dt.datetime, declared_maintainers: frozenset[str] = frozenset()) -> None:
         self._owner = owner
         self._repo = repo
         self._now = now
-        self._declared_maintainers = _declared_maintainer_logins(owner, repo)
+        self._declared_maintainers = declared_maintainers
         self._window_start = now - dt.timedelta(days=settings.MAINTENANCE_WINDOW_DAYS)
         self._budget = _CollectionBudget(
             request_cap=settings.MAINTENANCE_REQUEST_CAP,
@@ -1091,6 +1074,7 @@ async def collect_maintenance_for_repo(
     repo: str,
     *,
     need_release_fallback: bool,
+    declared_maintainers: frozenset[str] = frozenset(),
     now: dt.datetime | None = None,
 ) -> CollectedMaintenance:
     """
@@ -1105,7 +1089,7 @@ async def collect_maintenance_for_repo(
     """
 
     observed_now = now if now is not None else dt.datetime.now(dt.UTC)
-    collector = _MaintenanceCollector(owner, repo, now=observed_now)
+    collector = _MaintenanceCollector(owner, repo, now=observed_now, declared_maintainers=declared_maintainers)
     as_of = observed_now.isoformat()
 
     try:
@@ -1232,7 +1216,9 @@ async def run_maintenance_collection(owner: str, repo: str) -> None:
     depsdev_date_count = len(distinct_release_dates(resolved.releases))
     need_release_fallback = depsdev_date_count < settings.MAINTENANCE_CADENCE_MIN_EVENTS
 
-    collected = await collect_maintenance_for_repo(owner, repo, need_release_fallback=need_release_fallback)
+    collected = await collect_maintenance_for_repo(
+        owner, repo, need_release_fallback=need_release_fallback, declared_maintainers=resolved.declared_maintainers
+    )
 
     async with factory() as session:
         merged = await persist_collected(session, resolved, collected.signals, collected.pushed_at)

@@ -20,6 +20,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pg_atlas.db_models.base import Visibility
+from pg_atlas.db_models.project import Project
 from pg_atlas.db_models.release import Release
 from pg_atlas.db_models.repo_metadata import repo_metadata_merge_expression
 from pg_atlas.db_models.repo_vertex import Repo
@@ -31,6 +32,7 @@ from pg_atlas.metrics.maintenance import (
     MaintenanceSignals,
     ReleaseFallback,
     ResponsivenessSignal,
+    project_maintainer_logins,
     signals_from_metadata,
     signals_to_payload,
 )
@@ -143,11 +145,12 @@ class ResolvedRepo:
     canonical_id: str
     visibility: Visibility
     releases: list[Release] | None
+    declared_maintainers: frozenset[str]
 
 
 async def resolve_repo(session: AsyncSession, owner: str, repo: str) -> ResolvedRepo:
     """
-    Resolve the tracked ``Repo`` by case-insensitive canonical identity.
+    Resolve the tracked repo and its approved project maintainers.
 
     A missing match raises ``MaintenanceSourceRepoNotFound``. The unique
     identity index ensures there can be at most one match.
@@ -156,16 +159,24 @@ async def resolve_repo(session: AsyncSession, owner: str, repo: str) -> Resolved
     wanted = f"pkg:github/{owner}/{repo}".lower()
     row = (
         await session.execute(
-            select(Repo.id, Repo.canonical_id, Repo.visibility, Repo.releases).where(func.lower(Repo.canonical_id) == wanted)
+            select(Repo.id, Repo.canonical_id, Repo.visibility, Repo.releases, Project.project_metadata["maintainers"])
+            .outerjoin(Project, Project.id == Repo.project_id)
+            .where(func.lower(Repo.canonical_id) == wanted)
         )
     ).one_or_none()
 
     if row is None:
         raise MaintenanceSourceRepoNotFound(f"No tracked repo for {owner}/{repo}")
 
-    repo_id, canonical_id, visibility, releases = row
+    repo_id, canonical_id, visibility, releases, maintainers = row
 
-    return ResolvedRepo(repo_id=repo_id, canonical_id=canonical_id, visibility=visibility, releases=releases)
+    return ResolvedRepo(
+        repo_id=repo_id,
+        canonical_id=canonical_id,
+        visibility=visibility,
+        releases=releases,
+        declared_maintainers=project_maintainer_logins(maintainers),
+    )
 
 
 async def persist_collected(

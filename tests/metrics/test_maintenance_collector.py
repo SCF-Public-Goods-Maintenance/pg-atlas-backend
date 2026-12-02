@@ -136,11 +136,12 @@ class TestCollectMaintenanceForRepo:
         records the list it was measured under.
         """
 
-        monkeypatch.setattr(settings, "MAINTENANCE_DECLARED_MAINTAINERS", "owner/repo=Rando|ERIN")
         requester = FakeRequester(happy_path_handler)
         patch_client(monkeypatch, requester)
 
-        collected = await collect_maintenance_for_repo("owner", "repo", need_release_fallback=False, now=NOW)
+        collected = await collect_maintenance_for_repo(
+            "owner", "repo", need_release_fallback=False, declared_maintainers=frozenset({"erin", "rando"}), now=NOW
+        )
         signals = collected.signals
 
         assert signals.issue_responsiveness is not None
@@ -158,9 +159,7 @@ class TestCollectMaintenanceForRepo:
         assert signals.pr_responsiveness.unknown_attribution_count == 1
         assert signals.pr_responsiveness.declared_maintainers == ["erin", "rando"]
 
-    async def test_empty_declared_setting_records_none(
-        self, monkeypatch: pytest.MonkeyPatch, default_parameters: None
-    ) -> None:
+    async def test_empty_declared_list_records_none(self, monkeypatch: pytest.MonkeyPatch, default_parameters: None) -> None:
         requester = FakeRequester(happy_path_handler)
         patch_client(monkeypatch, requester)
 
@@ -677,11 +676,18 @@ class TestReleaseFallbackDecision:
                 canonical_id=f"pkg:github/{owner}/{repo}",
                 visibility=Visibility.public,
                 releases=releases,
+                declared_maintainers=frozenset({"project-maintainer"}),
             )
 
         async def _collect(
-            owner: str, repo: str, *, need_release_fallback: bool, now: dt.datetime | None = None
+            owner: str,
+            repo: str,
+            *,
+            need_release_fallback: bool,
+            declared_maintainers: frozenset[str],
+            now: dt.datetime | None = None,
         ) -> CollectedMaintenance:
+            assert declared_maintainers == frozenset({"project-maintainer"})
             requested.append(need_release_fallback)
 
             return CollectedMaintenance(signals=signals, pushed_at=None)
@@ -735,10 +741,16 @@ class TestReleaseFallbackDecision:
                 canonical_id=f"pkg:github/{owner}/{repo}",
                 visibility=Visibility.private,
                 releases=None,
+                declared_maintainers=frozenset(),
             )
 
         async def _collect(
-            owner: str, repo: str, *, need_release_fallback: bool, now: dt.datetime | None = None
+            owner: str,
+            repo: str,
+            *,
+            need_release_fallback: bool,
+            declared_maintainers: frozenset[str],
+            now: dt.datetime | None = None,
         ) -> gm.CollectedMaintenance:
             calls.append("collect")
             raise AssertionError("private repositories must not be collected")

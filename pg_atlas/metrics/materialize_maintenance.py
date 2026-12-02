@@ -92,7 +92,7 @@ from pg_atlas.metrics.maintenance import (
     compute_release_cadence,
     distinct_release_dates,
     has_package_registry_release,
-    parse_declared_maintainers,
+    project_maintainer_logins,
     rank_scalar_values,
     signals_from_metadata,
 )
@@ -485,6 +485,7 @@ def _build_repo_profile(
     *,
     now: dt.datetime,
     deploy_on_push: bool,
+    declared_maintainers: frozenset[str] = frozenset(),
 ) -> _RepoProfile:
     """
     Assemble one repo's profile blocks and its rankable raw values.
@@ -498,10 +499,7 @@ def _build_repo_profile(
     signals: dict[str, dict[str, Any]] = {}
     rankable: dict[str, float] = {}
 
-    declared = parse_declared_maintainers(settings.MAINTENANCE_DECLARED_MAINTAINERS).get(
-        _bare_owner_repo(canonical_id), frozenset()
-    )
-    expected_declared_maintainers = sorted(declared) if declared else None
+    expected_declared_maintainers = sorted(declared_maintainers) if declared_maintainers else None
 
     # --- release cadence (signal 1) ---
     cadence_block, cadence_rankable = _cadence_signal_dict(
@@ -828,8 +826,10 @@ async def materialize_maintenance_profiles(
                 Repo.repo_metadata,
                 Repo.pushed_at,
                 Repo.pushed_at_observed_at,
+                Project.project_metadata["maintainers"],
             )
-            .where(_REPO_OF_PG_AWARD_PROJECT)
+            .join(Project, Project.id == Repo.project_id)
+            .where(Project.pg_award.is_(True))
             .order_by(Repo.id)
         )
     ).all()
@@ -839,7 +839,7 @@ async def materialize_maintenance_profiles(
 
     profiles: list[_RepoProfile] = []
     artifacts_read = 0
-    for repo_id, canonical_id, releases, repo_metadata, pushed_at, pushed_at_observed_at in rows:
+    for repo_id, canonical_id, releases, repo_metadata, pushed_at, pushed_at_observed_at, maintainers in rows:
         owner_repo = _bare_owner_repo(str(canonical_id))
         if owner_repo in host_repos:
             profiles.append(
@@ -870,6 +870,7 @@ async def materialize_maintenance_profiles(
                 commit_activity,
                 now=observed_now,
                 deploy_on_push=owner_repo in deploy_on_push_repos,
+                declared_maintainers=project_maintainer_logins(maintainers),
             )
         )
 

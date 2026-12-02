@@ -38,7 +38,7 @@ from pg_atlas.metrics.maintenance import (
     compute_responsiveness,
     distinct_release_dates,
     has_package_registry_release,
-    parse_declared_maintainers,
+    project_maintainer_logins,
     purl_type,
     rank_scalar_values,
     signals_from_metadata,
@@ -168,21 +168,35 @@ class TestComputeResponsiveness:
 # ---------------------------------------------------------------------------
 
 
-class TestParseDeclaredMaintainers:
-    def test_entries_are_lowercased_and_split(self) -> None:
-        parsed = parse_declared_maintainers("Stellar/JS-stellar-sdk=Alice|bob")
-        assert parsed == {"stellar/js-stellar-sdk": frozenset({"alice", "bob"})}
+class TestProjectMaintainerLogins:
+    def test_reads_manual_and_sourced_logins_case_insensitively(self) -> None:
+        """Combine valid GitHub logins regardless of evidence or capitalization."""
+        maintainers = [
+            {"github_login": "Alice"},
+            {"github_login": "ALICE", "evidence": [{"source": "stroopies", "token_id": 1, "ledger": 2}]},
+            {"github_login": "bob-reviewer"},
+        ]
 
-    def test_repeated_repo_keys_merge(self) -> None:
-        parsed = parse_declared_maintainers("o/r=a, o/r=b|c")
-        assert parsed == {"o/r": frozenset({"a", "b", "c"})}
+        assert project_maintainer_logins(maintainers) == frozenset({"alice", "bob-reviewer"})
 
-    def test_malformed_entries_are_rejected(self) -> None:
-        parsed = parse_declared_maintainers("o/r, o/r=, =x, a/b/c=x, o/=x, /r=x, o/r2=| |, o/r=alice=bob, o/r=alice bob")
-        assert parsed == {}
+    @pytest.mark.parametrize("maintainers", [None, [], {"github_login": "alice"}])
+    def test_missing_or_invalid_list_declares_nothing(self, maintainers: object) -> None:
+        """Handle absent data and a malformed outer value consistently."""
+        assert project_maintainer_logins(maintainers) == frozenset()
 
-    def test_empty_setting_declares_nothing(self) -> None:
-        assert parse_declared_maintainers("") == {}
+    @pytest.mark.parametrize("login", ["-", "-leading", "trailing-", "start--end", "a" * 40, "Kelvin", " spaced ", ""])
+    def test_rejects_logins_outside_the_override_schema(self, login: str) -> None:
+        """Reject malformed handles without losing a valid boundary-length entry."""
+        longest_login = "A" * 38 + "Z"
+        maintainers = [{"github_login": login}, {"github_login": longest_login}]
+
+        assert project_maintainer_logins(maintainers) == frozenset({longest_login.lower()})
+
+    def test_bad_entries_do_not_hide_valid_entries(self) -> None:
+        """Skip entries with the wrong shape, login type, or GitHub characters."""
+        maintainers = [None, "alice", {"github_login": 123}, {"github_login": "a b"}, {}, {"github_login": "valid"}]
+
+        assert project_maintainer_logins(maintainers) == frozenset({"valid"})
 
 
 class TestComputeBacklog:

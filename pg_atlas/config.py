@@ -9,6 +9,7 @@ SPDX-License-Identifier: MPL-2.0
 """
 
 from pathlib import Path
+from typing import Any
 
 from pydantic import Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -115,12 +116,6 @@ class Settings(BaseSettings):
     #: their profiles render every signal not-applicable, and they join no
     #: percentile pool.
     MAINTENANCE_HOST_REPOS: str = ""
-    #: Per-repo declared maintainer logins (comma-separated
-    #: "owner/repo=login1|login2"). Listed logins qualify as maintainers for
-    #: that repo regardless of the author association GitHub reports, closing
-    #: the blind spot where private org membership hides MEMBER. Empty leaves
-    #: the association heuristic as the only rule.
-    MAINTENANCE_DECLARED_MAINTAINERS: str = ""
     #: Repos that deploy from the default branch and use GitHub Releases as a
     #: changelog (comma-separated owner/repo). Their profiles report
     #: release_ships_code=false in the release-cadence block; ranking is
@@ -166,6 +161,19 @@ class Settings(BaseSettings):
     GITLOG_RATE_LIMIT_MAX_RETRIES: int = 4
     GITLOG_RATE_LIMIT_INITIAL_BACKOFF_SECONDS: float = 2.0
     GITLOG_RATE_LIMIT_MAX_BACKOFF_SECONDS: float = 60.0
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_retired_maintainer_setting(cls, values: dict[str, Any]) -> dict[str, Any]:
+        """Allow older local dotenv files to load during the settings cutover."""
+        retired_key = "pg_atlas_maintenance_declared_maintainers"
+        if retired_key not in values:
+            return values
+
+        values = values.copy()
+        values.pop(retired_key)
+
+        return values
 
     @model_validator(mode="after")
     def validate_filebase_settings(self) -> Settings:

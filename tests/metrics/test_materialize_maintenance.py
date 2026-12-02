@@ -33,6 +33,7 @@ from pg_atlas.metrics.maintenance import (
     MAINTENANCE_PROFILE_KEY,
     MAINTENANCE_SIGNALS_KEY,
     REASON_HOST_REPOSITORY,
+    REASON_PARAMETER_MISMATCH,
     REASON_STALE_COLLECTION,
     STATE_INCOMPLETE,
     STATE_NOT_APPLICABLE,
@@ -43,6 +44,7 @@ from pg_atlas.metrics.maintenance import (
     signals_to_payload,
 )
 from pg_atlas.metrics.materialize_maintenance import materialize_maintenance_profiles
+from pg_atlas.procrastinate.github_maintenance_persistence import resolve_repo
 from tests.metrics.maintenance_support import ok_signals
 
 
@@ -84,7 +86,6 @@ async def _seed_maintenance_fixture(
     monkeypatch.setattr(settings, "MAINTENANCE_SIGNALS_MAX_AGE_DAYS", 14)
     monkeypatch.setattr(settings, "MAINTENANCE_GITLOG_MAX_AGE_DAYS", 21)
     monkeypatch.setattr(settings, "MAINTENANCE_HOST_REPOS", "")
-    monkeypatch.setattr(settings, "MAINTENANCE_DECLARED_MAINTAINERS", "")
     monkeypatch.setattr(settings, "MAINTENANCE_DEPLOY_ON_PUSH_REPOS", "")
 
     # Neutralize pre-existing rows inside the rollback-only transaction so
@@ -200,6 +201,69 @@ async def _load_profile(session: AsyncSession, repo_id: int) -> dict[str, Any] |
 
 
 class TestMaterializeMaintenanceProfiles:
+    async def test_project_maintainers_align_collection_and_ranking(
+        self,
+        rollback_db_session: AsyncSession,
+        tmp_path_factory: pytest.TempPathFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Both consumers use the same project list and old cohorts lose their rank after a change."""
+        session = rollback_db_session
+        fixture = await _seed_maintenance_fixture(session, tmp_path_factory, monkeypatch)
+        full = await session.get(Repo, fixture.repo_full_id)
+        sparse = await session.get(Repo, fixture.repo_sparse_id)
+        unassigned = await session.get(Repo, fixture.repo_ineligible_id)
+        assert full is not None and full.project_id is not None
+        assert sparse is not None and unassigned is not None
+        project = await session.get(Project, full.project_id)
+        assert project is not None
+        project.project_metadata = {
+            "maintainers": [
+                {"github_login": "Rando"},
+                {"github_login": "ERIN", "evidence": [{"source": "stroopies", "token_id": 1, "ledger": 2}]},
+                {"github_login": "erin"},
+            ]
+        }
+        await session.flush()
+
+        for repo in (full, sparse, unassigned):
+            owner, name = repo.canonical_id.removeprefix("pkg:github/").split("/")
+            source = await resolve_repo(session, owner.upper(), name.upper())
+            if repo is unassigned:
+                assert source.declared_maintainers == frozenset()
+            else:
+                assert source.declared_maintainers == frozenset({"erin", "rando"})
+
+        for members, should_rank in ((["erin", "rando"], True), (["erin", "rando"], False), (["erin"], True)):
+            if not should_rank:
+                project.project_metadata = {"maintainers": [{"github_login": "Erin"}]}
+
+            observed = ok_signals(fixture.now)
+            assert observed.issue_responsiveness is not None and observed.pr_responsiveness is not None
+            observed.issue_responsiveness.declared_maintainers = members
+            observed.pr_responsiveness.declared_maintainers = members
+            for repo in (full, sparse):
+                repo.repo_metadata = {MAINTENANCE_SIGNALS_KEY: signals_to_payload(observed)}
+
+            await session.flush()
+            _, payloads = await materialize_maintenance_profiles(session, write=False, now=fixture.now)
+
+            assert unassigned.canonical_id not in payloads
+
+            for repo in (full, sparse):
+                signals = payloads[repo.canonical_id]["signals"]
+                for signal_name in ("issue_responsiveness", "pr_responsiveness"):
+                    signal = signals[signal_name]
+                    fraction = signal["response_fraction"]
+                    assert signal["declared_maintainers"] == members
+                    if should_rank:
+                        assert fraction["state"] == STATE_OK
+                        assert "percentile" in fraction
+                    else:
+                        assert fraction["state"] == STATE_INCOMPLETE
+                        assert fraction["reason"] == REASON_PARAMETER_MISMATCH
+                        assert "percentile" not in fraction
+
     async def test_full_pass_values_ranks_and_states(
         self,
         rollback_db_session: AsyncSession,
@@ -597,7 +661,6 @@ def pinned_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "MAINTENANCE_CADENCE_MIN_EVENTS", 3)
     monkeypatch.setattr(settings, "MAINTENANCE_SIGNALS_MAX_AGE_DAYS", 14)
     monkeypatch.setattr(settings, "MAINTENANCE_GITLOG_MAX_AGE_DAYS", 21)
-    monkeypatch.setattr(settings, "MAINTENANCE_DECLARED_MAINTAINERS", "")
     monkeypatch.setattr(settings, "MAINTENANCE_DEPLOY_ON_PUSH_REPOS", "")
 
 
@@ -820,7 +883,10 @@ class TestResponsivenessParameterGate:
 
 
 class TestDeclaredMaintainersExpectedList:
-    def _profile(self, canonical_id: str, signal: ResponsivenessSignal, now: dt.datetime) -> Any:
+    def _profile(
+        self, signal: ResponsivenessSignal, now: dt.datetime, *, declared_maintainers: frozenset[str] = frozenset()
+    ) -> Any:
+        """Build a profile for a given observed cohort and current project list."""
         from pg_atlas.metrics.maintenance import MaintenanceSignals
         from pg_atlas.metrics.materialize_maintenance import _build_repo_profile
 
@@ -833,12 +899,20 @@ class TestDeclaredMaintainersExpectedList:
         )
 
         return _build_repo_profile(
-            1, canonical_id, None, signals, None, None, _unavailable_activity(), now=now, deploy_on_push=False
+            1,
+            "pkg:github/owner/repo",
+            None,
+            signals,
+            None,
+            None,
+            _unavailable_activity(),
+            now=now,
+            deploy_on_push=False,
+            declared_maintainers=declared_maintainers,
         )
 
-    def test_declared_repo_ranks_under_matching_list(self, pinned_settings: None, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The expected list is derived from the canonical id: prefix stripped, lowercased."""
-        monkeypatch.setattr(settings, "MAINTENANCE_DECLARED_MAINTAINERS", "Owner/Repo=Rando|ERIN")
+    def test_declared_repo_ranks_under_matching_list(self, pinned_settings: None) -> None:
+        """A completed observation ranks when it matches the current project list."""
         now = dt.datetime.now(dt.UTC)
         signal = ResponsivenessSignal(
             state=STATE_OK,
@@ -849,12 +923,12 @@ class TestDeclaredMaintainersExpectedList:
             response_fraction=0.5,
         )
 
-        profile = self._profile("pkg:github/Owner/Repo", signal, now)
+        profile = self._profile(signal, now, declared_maintainers=frozenset({"rando", "erin"}))
 
         assert profile.signals["issue_responsiveness"]["response_fraction"]["state"] == STATE_OK
         assert profile.rankable["issue_responsiveness.response_fraction"] == 0.5
 
-    def test_declared_payload_against_empty_setting_is_context(self, pinned_settings: None) -> None:
+    def test_declared_payload_against_empty_list_is_context(self, pinned_settings: None) -> None:
         now = dt.datetime.now(dt.UTC)
         signal = ResponsivenessSignal(
             state=STATE_OK,
@@ -865,7 +939,7 @@ class TestDeclaredMaintainersExpectedList:
             response_fraction=0.5,
         )
 
-        profile = self._profile("pkg:github/owner/repo", signal, now)
+        profile = self._profile(signal, now)
 
         block = profile.signals["issue_responsiveness"]["response_fraction"]
         assert block["state"] == STATE_INCOMPLETE
