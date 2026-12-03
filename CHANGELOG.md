@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.0](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/compare/v0.8.1...v0.9.0) (2026-12-03)
+
+
+### Features
+
+* **script:** allow draft script to read merged proposals ([#125](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/125)) ([aa4d4c8](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/aa4d4c8c777b5dbe04754dd0a359e42cfa5f62bd))
+* **script:** draft declared maintainers from Stroopies and PG proposals ([#127](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/127)) ([99eaa67](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/99eaa67bc2ab8ef1157475fa412f0e70632cd497))
+* use project maintainers in maintenance profiles (PG-D4) ([#132](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/132)) ([d26d366](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/d26d366d2cf32833f5368a0aedbd1f1008767cfc))
+
+
+### Bug Fixes
+
+* **API:** extend project metadata response model ([#131](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/131)) ([7104b32](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/7104b324193265f23ec0acd388011b7751bc2368))
+* **crawlers:** keep Packagist branches out of release lists ([#129](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/129)) ([895f74f](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/895f74fab99fb3119f32d6b79c582d4e6e0add1a))
+
 ## [0.8.1](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/compare/v0.8.0...v0.8.1) (2026-11-23)
 
 
