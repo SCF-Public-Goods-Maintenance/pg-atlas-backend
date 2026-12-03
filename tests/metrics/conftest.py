@@ -68,7 +68,6 @@ def default_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "MAINTENANCE_INCLUDE_DRAFT_PRS", True)
     monkeypatch.setattr(settings, "MAINTENANCE_EXTERNAL_TRACKER_REPOS", "")
     monkeypatch.setattr(settings, "MAINTENANCE_HOST_REPOS", "")
-    monkeypatch.setattr(settings, "MAINTENANCE_DECLARED_MAINTAINERS", "")
     monkeypatch.setattr(settings, "MAINTENANCE_DEPLOY_ON_PUSH_REPOS", "")
 
 

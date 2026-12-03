@@ -115,12 +115,6 @@ class Settings(BaseSettings):
     #: their profiles render every signal not-applicable, and they join no
     #: percentile pool.
     MAINTENANCE_HOST_REPOS: str = ""
-    #: Per-repo declared maintainer logins (comma-separated
-    #: "owner/repo=login1|login2"). Listed logins qualify as maintainers for
-    #: that repo regardless of the author association GitHub reports, closing
-    #: the blind spot where private org membership hides MEMBER. Empty leaves
-    #: the association heuristic as the only rule.
-    MAINTENANCE_DECLARED_MAINTAINERS: str = ""
     #: Repos that deploy from the default branch and use GitHub Releases as a
     #: changelog (comma-separated owner/repo). Their profiles report
     #: release_ships_code=false in the release-cadence block; ranking is

@@ -32,7 +32,6 @@ SPDX-License-Identifier: MPL-2.0
 from __future__ import annotations
 
 import datetime as dt
-import functools
 import logging
 import re
 import statistics
@@ -97,47 +96,48 @@ CADENCE_SOURCE_GITHUB_RELEASES = "github-releases"
 PACKAGE_REGISTRY_PURL_TYPES = frozenset({"cargo", "npm", "pypi", "maven", "composer", "pub", "gem", "nuget"})
 
 
-#: GitHub login charset; a declared login outside it can never match an actor
-#: and marks a malformed entry (typically a stray ``=`` or space typo).
-_DECLARED_LOGIN_PATTERN = re.compile(r"[a-z0-9-]+")
+#: Match the GitHub login constraints in schema-override-project.yml.
+_DECLARED_LOGIN_PATTERN = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
 
 
-@functools.lru_cache(maxsize=8)
-def parse_declared_maintainers(raw: str) -> Mapping[str, frozenset[str]]:
+class _ProjectMaintainerLogin(msgspec.Struct):
+    """Read the login independently of optional evidence metadata."""
+
+    github_login: str
+
+
+def project_maintainer_logins(maintainers: object) -> frozenset[str]:
     """
-    Parse the declared-maintainers setting into a repo-to-logins mapping.
+    Read the maintainer list stored in project metadata.
 
-    Format: comma-separated ``owner/repo=login1|login2`` entries. Repo keys
-    and logins are lowercased (GitHub treats both case-insensitively), and
-    repeated repo keys merge their logins. Malformed entries — including any
-    login outside GitHub's charset — are rejected with a warning so one bad
-    entry cannot disable the others.
+    Logins are normalized for case-insensitive GitHub attribution. An absent
+    list yields no declarations, and damaged entries are ignored individually.
     """
 
-    declared: dict[str, frozenset[str]] = {}
-    for item in raw.split(","):
-        entry = item.strip()
-        if not entry:
+    if maintainers is None:
+        return frozenset()
+
+    try:
+        declarations = msgspec.convert(maintainers, type=list[object])
+    except msgspec.ValidationError:
+        logger.warning("project maintainer metadata is not a list")
+        return frozenset()
+
+    logins: set[str] = set()
+    for entry in declarations:
+        try:
+            declaration = msgspec.convert(entry, type=_ProjectMaintainerLogin)
+        except msgspec.ValidationError:
+            logger.warning("project maintainer declaration is missing a valid GitHub login")
             continue
 
-        key, sep, logins_raw = entry.partition("=")
-        repo_key = key.strip().lower()
-        repo_parts = repo_key.split("/")
-        logins = frozenset(login.strip().lower() for login in logins_raw.split("|") if login.strip())
-        if (
-            not sep
-            or len(repo_parts) != 2
-            or not repo_parts[0]
-            or not repo_parts[1]
-            or not logins
-            or not all(_DECLARED_LOGIN_PATTERN.fullmatch(login) for login in logins)
-        ):
-            logger.warning(f"declared-maintainers entry rejected: {entry!r}")
-            continue
+        login = declaration.github_login
+        if len(login) <= 39 and _DECLARED_LOGIN_PATTERN.fullmatch(login):
+            logins.add(login.lower())
+        else:
+            logger.warning("project maintainer declaration has an invalid GitHub login")
 
-        declared[repo_key] = declared.get(repo_key, frozenset()) | logins
-
-    return declared
+    return frozenset(logins)
 
 
 # ---------------------------------------------------------------------------
