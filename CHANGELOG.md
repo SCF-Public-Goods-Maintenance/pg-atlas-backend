@@ -6,6 +6,7 @@
 ### Features
 
 * **script:** allow draft script to read merged proposals ([#125](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/125)) ([aa4d4c8](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/aa4d4c8c777b5dbe04754dd0a359e42cfa5f62bd))
+* **script:** draft declared maintainers from Stroopies and PG proposals ([#127](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/127)) ([99eaa67](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/99eaa67bc2ab8ef1157475fa412f0e70632cd497))
 * use project maintainers in maintenance profiles (PG-D4) ([#132](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/132)) ([d26d366](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/d26d366d2cf32833f5368a0aedbd1f1008767cfc))
 
 
