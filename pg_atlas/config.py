@@ -9,7 +9,6 @@ SPDX-License-Identifier: MPL-2.0
 """
 
 from pathlib import Path
-from typing import Any
 
 from pydantic import Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -161,19 +160,6 @@ class Settings(BaseSettings):
     GITLOG_RATE_LIMIT_MAX_RETRIES: int = 4
     GITLOG_RATE_LIMIT_INITIAL_BACKOFF_SECONDS: float = 2.0
     GITLOG_RATE_LIMIT_MAX_BACKOFF_SECONDS: float = 60.0
-
-    @model_validator(mode="before")
-    @classmethod
-    def ignore_retired_maintainer_setting(cls, values: dict[str, Any]) -> dict[str, Any]:
-        """Allow older local dotenv files to load during the settings cutover."""
-        retired_key = "pg_atlas_maintenance_declared_maintainers"
-        if retired_key not in values:
-            return values
-
-        values = values.copy()
-        values.pop(retired_key)
-
-        return values
 
     @model_validator(mode="after")
     def validate_filebase_settings(self) -> Settings:
