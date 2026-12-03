@@ -121,7 +121,6 @@ def project_maintainer_logins(maintainers: object) -> frozenset[str]:
         declarations = msgspec.convert(maintainers, type=list[object])
     except msgspec.ValidationError:
         logger.warning("project maintainer metadata is not a list")
-
         return frozenset()
 
     logins: set[str] = set()
