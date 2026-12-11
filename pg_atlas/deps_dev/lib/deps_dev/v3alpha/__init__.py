@@ -31,6 +31,7 @@ __all__ = (
     "GetDependentsRequest",
     "GetFindingsBatchRequest",
     "GetFindingsRequest",
+    "GetPackageDownloadStatsRequest",
     "GetPackageRequest",
     "GetProjectBatchRequest",
     "GetProjectPackageVersionsRequest",
@@ -44,6 +45,7 @@ __all__ = (
     "InsightsStub",
     "Link",
     "Package",
+    "PackageDownloadStats",
     "PackageKey",
     "PackageVersion",
     "Project",
@@ -955,6 +957,19 @@ default_message_pool.register_message("deps_dev.v3alpha", "GetFindingsRequest", 
 
 
 @dataclass(eq=False, repr=False)
+class GetPackageDownloadStatsRequest(betterproto2.Message):
+    """
+    GetPackageDownloadStatsRequest identifies a package for which to return
+    download statistics.
+    """
+
+    package_key: "PackageKey | None" = betterproto2.field(1, betterproto2.TYPE_MESSAGE, optional=True)
+
+
+default_message_pool.register_message("deps_dev.v3alpha", "GetPackageDownloadStatsRequest", GetPackageDownloadStatsRequest)
+
+
+@dataclass(eq=False, repr=False)
 class GetPackageRequest(betterproto2.Message):
     """
     GetPackageRequest identifies a package for which to return information.
@@ -1186,6 +1201,44 @@ class PackageVersion(betterproto2.Message):
 
 
 default_message_pool.register_message("deps_dev.v3alpha", "Package.Version", PackageVersion)
+
+
+@dataclass(eq=False, repr=False)
+class PackageDownloadStats(betterproto2.Message):
+    """
+    PackageDownloadStats holds download statistics for a package, as reported by
+    its upstream registry.
+    """
+
+    package_key: "PackageKey | None" = betterproto2.field(1, betterproto2.TYPE_MESSAGE, optional=True)
+    """
+    The name of the package. Note that it may differ from the name in the
+    request, due to canonicalization.
+    """
+
+    observed: "datetime.datetime | None" = betterproto2.field(
+        2, betterproto2.TYPE_MESSAGE, unwrap=lambda: __google__protobuf__.Timestamp, optional=True
+    )
+    """
+    When the download statistics were observed by deps.dev.
+    """
+
+    total_downloads: "int | None" = betterproto2.field(3, betterproto2.TYPE_INT64, optional=True)
+    """
+    The all-time number of downloads of the package. Set only for systems
+    whose registries report all-time downloads (currently Cargo, NuGet, and
+    RubyGems).
+    """
+
+    downloads30_days: "int | None" = betterproto2.field(4, betterproto2.TYPE_INT64, optional=True)
+    """
+    The number of downloads of the package over the last 30 days (or the last
+    month, depending on the registry). Set only for systems whose registries
+    report recent downloads (currently npm and PyPI).
+    """
+
+
+default_message_pool.register_message("deps_dev.v3alpha", "PackageDownloadStats", PackageDownloadStats)
 
 
 @dataclass(eq=False, repr=False)
@@ -1803,10 +1856,16 @@ class Requirements(betterproto2.Message):
     ecosystem. This is different to how it is used elsewhere in the deps.dev
     API.
 
-    This data is as it is declared in a version POM file. The data in parent
-    POMs are not merged.
-    Any string field may contain references to properties, and the properties
-    are not interpolated.
+    The dependencies, dependency management and repositories reflect the
+    effective POM - they also include entries inherited from parent POMs,
+    imported BOMs and active profiles. In each entry, the resolved fields hold
+    the values after merging parent POMs, interpolating properties and applying
+    dependency management. The other fields hold the entry as declared in the
+    version's POM file, and may contain raw references to properties.
+
+    The properties and profiles are as declared in the version's POM file: data
+    in parent POMs is *not* merged, and references to properties are not
+    interpolated.
     """
 
     rubygems: "RequirementsRubyGems | None" = betterproto2.field(4, betterproto2.TYPE_MESSAGE, optional=True)
@@ -2089,6 +2148,29 @@ class RequirementsMavenDependency(betterproto2.Message):
     "management" - declared in a local or inherited `<dependencyManagement>`
     section. "import" - declared in another BOM POM in the
     `<dependencyManagement>` section.
+    """
+
+    resolved_scope: "str" = betterproto2.field(11, betterproto2.TYPE_STRING)
+    """
+    The resolved scope of the dependency, which may be inherited from a
+    parent POM or from dependency management. Empty means "compile", the
+    default scope.
+    """
+
+    resolved_type: "str" = betterproto2.field(12, betterproto2.TYPE_STRING)
+    """
+    The resolved type of the dependency. Empty means "jar", the default
+    type.
+    """
+
+    resolved_classifier: "str" = betterproto2.field(13, betterproto2.TYPE_STRING)
+    """
+    The resolved classifier of the dependency.
+    """
+
+    resolved_optional: "str" = betterproto2.field(14, betterproto2.TYPE_STRING)
+    """
+    Whether the dependency is optional or not, once resolved.
     """
 
 
@@ -3058,6 +3140,29 @@ class InsightsStub(betterproto2_grpclib.ServiceStub):
             metadata=metadata,
         )
 
+    async def get_package_download_stats(
+        self,
+        message: "GetPackageDownloadStatsRequest",
+        *,
+        timeout: "float | None" = None,
+        deadline: "Deadline | None" = None,
+        metadata: "MetadataLike | None" = None,
+    ) -> "PackageDownloadStats":
+        """
+        GetPackageDownloadStats returns download statistics for a package, as
+        reported by its upstream registry. Which statistics are available depends
+        on the package management system.
+        """
+
+        return await self._unary_unary(
+            "/deps_dev.v3alpha.Insights/GetPackageDownloadStats",
+            message,
+            PackageDownloadStats,
+            timeout=timeout,
+            deadline=deadline,
+            metadata=metadata,
+        )
+
     async def get_version(
         self,
         message: "GetVersionRequest",
@@ -3180,6 +3285,9 @@ class InsightsStub(betterproto2_grpclib.ServiceStub):
         metadata: "MetadataLike | None" = None,
     ) -> "Dependencies":
         """
+        Deprecated: This method should not be used and will stop working on
+        May 20, 2027.
+
         GetDependencies returns a resolved dependency graph for the given package
         version. Dependencies are currently available for npm, Cargo, Maven
         and PyPI.
@@ -3211,6 +3319,9 @@ class InsightsStub(betterproto2_grpclib.ServiceStub):
         metadata: "MetadataLike | None" = None,
     ) -> "Dependents":
         """
+        Deprecated: This method should not be used and will stop working on
+        May 20, 2027.
+
         GetDependents returns information about the number of distinct packages
         known to depend on the given package version. Dependent counts are
         currently available for npm, Cargo, Maven and PyPI.
