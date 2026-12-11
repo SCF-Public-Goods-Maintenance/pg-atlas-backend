@@ -135,7 +135,7 @@ class Settings(BaseSettings):
     #: measurement parameters: prereleases as shipping events in the GitHub
     #: Releases fallback, draft PRs in the community PR cohort.
     MAINTENANCE_INCLUDE_PRERELEASES: bool = True
-    MAINTENANCE_INCLUDE_DRAFT_PRS: bool = True
+    MAINTENANCE_INCLUDE_DRAFT_PRS: bool = False
     #: Per-repo caps for the GitHub collection: listing pages per item type,
     #: total API requests, and wall-clock seconds. A capped repo is recorded
     #: incomplete for the affected signals, never silently mixed into results.
