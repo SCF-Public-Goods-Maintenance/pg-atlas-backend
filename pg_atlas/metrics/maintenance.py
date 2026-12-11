@@ -23,7 +23,7 @@ Four coverage states are kept distinct throughout: a real observed zero is
 ``incomplete`` marks capped, stale, or failed collection. Coverage is
 per scalar: an ``incomplete`` value is context only and never
 percentile-ranked, while an independently exact scalar of the same signal
-still ranks (a backlog's server-side open count under a capped listing).
+still ranks.
 
 SPDX-FileCopyrightText: 2026 PG Atlas contributors
 SPDX-License-Identifier: MPL-2.0
@@ -186,9 +186,9 @@ class BacklogSignal(msgspec.Struct, omit_defaults=True):
     """
     Snapshot of currently open items regardless of creation date.
 
-    ``open_count`` comes from a server-side total and stays exact even when
-    the listing is capped; ``median_open_age_days`` is exact when the fetched
-    oldest-first prefix reaches the middle order statistic, else absent.
+    ``open_count`` counts the complete community-authored open listing after
+    bot and maintainer exclusions; ``median_open_age_days`` is exact when
+    that listing is complete and reaches the middle order statistic.
     """
 
     state: str
@@ -196,6 +196,8 @@ class BacklogSignal(msgspec.Struct, omit_defaults=True):
     open_count: int | None = None
     median_open_age_days: float | None = None
     median_age_exact: bool = True
+    declared_maintainers: list[str] | None = None
+    include_drafts: bool | None = None
     incomplete_reason: str | None = None
 
 
@@ -376,29 +378,40 @@ def compute_responsiveness(
 
 def compute_backlog(
     open_created_ats: Sequence[dt.datetime],
-    total_open_count: int,
+    total_open_count: int | None,
     *,
     now: dt.datetime,
     as_of: str = "",
     incomplete_reason: str | None = None,
+    declared_maintainers: Collection[str] | None = None,
+    include_drafts: bool | None = None,
 ) -> BacklogSignal:
     """
     Build one backlog snapshot from open-item creation dates.
 
-    ``open_created_ats`` must be the oldest-first prefix of the open listing.
-    The count comes from the server-side total and stays exact under a capped
-    listing. The median age is the middle order statistic of item ages;
-    because ages sorted descending correspond to creation dates sorted
-    ascending, an oldest-first prefix that reaches past the middle yields the
-    exact median. The signal is ``incomplete`` (with ``incomplete_reason``)
-    only when the prefix falls short of the middle, so the median cannot be
-    computed exactly.
+    ``open_created_ats`` must be the complete oldest-first community-authored
+    open listing. ``total_open_count`` is its filtered count. If no exact
+    count is available, the signal is ``incomplete``.
     """
 
     ages_days = sorted(((now - created_at).total_seconds() / SECONDS_PER_DAY for created_at in open_created_ats), reverse=True)
 
     median_age: float | None = None
     median_age_exact = False
+    if total_open_count is None:
+        state = STATE_INCOMPLETE
+        exact_reason: str = incomplete_reason or REASON_PAGE_CAP
+        return BacklogSignal(
+            state=state,
+            as_of=as_of,
+            open_count=None,
+            median_open_age_days=None,
+            median_age_exact=False,
+            declared_maintainers=sorted(declared_maintainers) if declared_maintainers else None,
+            include_drafts=include_drafts,
+            incomplete_reason=exact_reason,
+        )
+
     if total_open_count == 0:
         median_age_exact = True
     elif len(ages_days) > total_open_count // 2:
@@ -418,6 +431,8 @@ def compute_backlog(
         open_count=total_open_count,
         median_open_age_days=median_age,
         median_age_exact=median_age_exact,
+        declared_maintainers=sorted(declared_maintainers) if declared_maintainers else None,
+        include_drafts=include_drafts,
         incomplete_reason=reason,
     )
 

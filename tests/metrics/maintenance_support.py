@@ -311,5 +311,11 @@ def ok_signals(now: dt.datetime, *, as_of: dt.datetime | None = None) -> Mainten
             responded_within_interval=2,
             response_fraction=0.5,
         ),
-        pr_backlog=BacklogSignal(state=STATE_OK, as_of=stamp, open_count=2, median_open_age_days=10.0),
+        pr_backlog=BacklogSignal(
+            state=STATE_OK,
+            as_of=stamp,
+            open_count=2,
+            median_open_age_days=10.0,
+            include_drafts=True,
+        ),
     )

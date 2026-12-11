@@ -39,6 +39,7 @@ from pg_atlas.metrics.maintenance import (
     STATE_NOT_APPLICABLE,
     STATE_OK,
     STATE_UNAVAILABLE,
+    BacklogSignal,
     MaintenanceSignals,
     ResponsivenessSignal,
     signals_to_payload,
@@ -775,6 +776,81 @@ class TestCadenceFallbackStates:
 
         assert block["days_since_last_release"]["state"] == STATE_UNAVAILABLE
         assert block["median_gap_days"]["state"] == STATE_UNAVAILABLE
+
+
+class TestBacklogParameterGate:
+    def test_mismatched_declared_maintainers_is_context(self, pinned_settings: None) -> None:
+        from pg_atlas.metrics.materialize_maintenance import _backlog_scalar_dicts
+
+        now = dt.datetime.now(dt.UTC)
+        signal = BacklogSignal(
+            state=STATE_OK,
+            as_of=now.isoformat(),
+            open_count=3,
+            median_open_age_days=20.0,
+            declared_maintainers=["erin"],
+        )
+
+        block, count, median = _backlog_scalar_dicts(
+            signal,
+            now=now,
+            expected_declared_maintainers=None,
+            expected_include_drafts=None,
+        )
+
+        assert count is None
+        assert median is None
+        assert block["open_count"]["reason"] == "parameter-mismatch"
+        assert block["median_open_age_days"]["reason"] == "parameter-mismatch"
+        assert block["declared_maintainers"] == ["erin"]
+
+    def test_matching_declared_maintainers_rank(self, pinned_settings: None) -> None:
+        from pg_atlas.metrics.materialize_maintenance import _backlog_scalar_dicts
+
+        now = dt.datetime.now(dt.UTC)
+        signal = BacklogSignal(
+            state=STATE_OK,
+            as_of=now.isoformat(),
+            open_count=3,
+            median_open_age_days=20.0,
+            declared_maintainers=["erin", "rando"],
+        )
+
+        block, count, median = _backlog_scalar_dicts(
+            signal,
+            now=now,
+            expected_declared_maintainers=["erin", "rando"],
+            expected_include_drafts=None,
+        )
+
+        assert count == 3
+        assert median == 20.0
+        assert block["open_count"]["state"] == STATE_OK
+
+    def test_mismatched_pr_draft_rule_is_context(self, pinned_settings: None) -> None:
+        from pg_atlas.metrics.materialize_maintenance import _backlog_scalar_dicts
+
+        now = dt.datetime.now(dt.UTC)
+        signal = BacklogSignal(
+            state=STATE_OK,
+            as_of=now.isoformat(),
+            open_count=3,
+            median_open_age_days=20.0,
+            include_drafts=False,
+        )
+
+        block, count, median = _backlog_scalar_dicts(
+            signal,
+            now=now,
+            expected_declared_maintainers=None,
+            expected_include_drafts=True,
+        )
+
+        assert count is None
+        assert median is None
+        assert block["open_count"]["reason"] == "parameter-mismatch"
+        assert block["median_open_age_days"]["reason"] == "parameter-mismatch"
+        assert block["include_drafts"] is False
 
 
 class TestResponsivenessParameterGate:
