@@ -470,16 +470,116 @@ class TestCodeCloseCommentInteraction:
 
 
 class TestBacklogResilience:
-    async def test_median_short_circuit_stops_paging(self, monkeypatch: pytest.MonkeyPatch, default_parameters: None) -> None:
-        """Once the oldest-first prefix holds the middle order statistic, no more pages are fetched."""
+    async def test_open_backlogs_filter_maintainers_bots_and_drafts(
+        self, monkeypatch: pytest.MonkeyPatch, default_parameters: None
+    ) -> None:
+        """Filtered issue and PR backlogs count only community-authored open items."""
+
+        monkeypatch.setattr(settings, "MAINTENANCE_INCLUDE_DRAFT_PRS", False)
+
+        def handler(query: str, variables: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+            if query == gms.OPEN_ISSUES_QUERY:
+                return {}, {
+                    "data": {
+                        "repository": {
+                            "issues": {
+                                "totalCount": 4,
+                                "nodes": [
+                                    {
+                                        "createdAt": iso(100),
+                                        "authorAssociation": "MEMBER",
+                                        "author": {"__typename": "User", "login": "maintainer"},
+                                    },
+                                    {
+                                        "createdAt": iso(80),
+                                        "authorAssociation": "NONE",
+                                        "author": {"__typename": "Bot", "login": "github-actions"},
+                                    },
+                                    {
+                                        "createdAt": iso(60),
+                                        "authorAssociation": "NONE",
+                                        "author": {"__typename": "User", "login": "declared"},
+                                    },
+                                    {
+                                        "createdAt": iso(40),
+                                        "authorAssociation": "NONE",
+                                        "author": {"__typename": "User", "login": "community"},
+                                    },
+                                ],
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            }
+                        }
+                    }
+                }
+
+            if query == gms.OPEN_PULLS_QUERY:
+                return {}, {
+                    "data": {
+                        "repository": {
+                            "pullRequests": {
+                                "totalCount": 3,
+                                "nodes": [
+                                    {
+                                        "createdAt": iso(70),
+                                        "isDraft": True,
+                                        "authorAssociation": "NONE",
+                                        "author": {"__typename": "User", "login": "community-draft"},
+                                    },
+                                    {
+                                        "createdAt": iso(50),
+                                        "isDraft": False,
+                                        "authorAssociation": "MEMBER",
+                                        "author": {"__typename": "User", "login": "maintainer"},
+                                    },
+                                    {
+                                        "createdAt": iso(30),
+                                        "isDraft": False,
+                                        "authorAssociation": "NONE",
+                                        "author": {"__typename": "User", "login": "community"},
+                                    },
+                                ],
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            }
+                        }
+                    }
+                }
+
+            return happy_path_handler(query, variables)
+
+        patch_client(monkeypatch, FakeRequester(handler))
+
+        collected = await collect_maintenance_for_repo(
+            "owner",
+            "repo",
+            need_release_fallback=False,
+            declared_maintainers=frozenset({"declared"}),
+            now=NOW,
+        )
+
+        issue_backlog = collected.signals.issue_backlog
+        pr_backlog = collected.signals.pr_backlog
+        assert issue_backlog is not None
+        assert issue_backlog.open_count == 1
+        assert issue_backlog.median_open_age_days == 40.0
+        assert pr_backlog is not None
+        assert pr_backlog.open_count == 1
+        assert pr_backlog.median_open_age_days == 30.0
+        assert issue_backlog.declared_maintainers == ["declared"]
+        assert pr_backlog.declared_maintainers == ["declared"]
+        assert pr_backlog.include_drafts is False
+
+    async def test_complete_listing_supplies_exact_median(
+        self, monkeypatch: pytest.MonkeyPatch, default_parameters: None
+    ) -> None:
+        """The complete filtered oldest-first listing supplies an exact median."""
 
         issue_page_calls = {"count": 0}
-        ages = [float(170 - i) for i in range(100)]
+        ages = [float(170 - i) for i in range(150)]
 
         def handler(query: str, variables: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
             if query == gms.OPEN_ISSUES_QUERY:
                 issue_page_calls["count"] += 1
-                return {}, open_issues_page(150, ages, has_next=True)
+                return {}, open_issues_page(150, ages, has_next=False)
 
             return happy_path_handler(query, variables)
 
@@ -496,10 +596,10 @@ class TestBacklogResilience:
         # Median of 150 ages = mean of the 75th and 76th oldest: (96 + 95) / 2.
         assert backlog.median_open_age_days == 95.5
 
-    async def test_budget_halt_on_continuation_keeps_exact_count(
+    async def test_budget_halt_before_listing_complete_makes_backlog_incomplete(
         self, monkeypatch: pytest.MonkeyPatch, default_parameters: None
     ) -> None:
-        """A shared-cap halt mid-listing keeps the server-side count and stops later phases."""
+        """A shared-cap halt before complete filtering leaves the backlog incomplete and stops later phases."""
 
         monkeypatch.setattr(settings, "MAINTENANCE_REQUEST_CAP", 2)
         ages = [float(170 - i) for i in range(100)]
@@ -517,7 +617,7 @@ class TestBacklogResilience:
 
         assert signals.issue_backlog is not None
         assert signals.issue_backlog.state == STATE_INCOMPLETE
-        assert signals.issue_backlog.open_count == 300
+        assert signals.issue_backlog.open_count is None
         assert signals.issue_backlog.incomplete_reason == gm.REASON_REQUEST_CAP
         assert signals.issue_backlog.median_open_age_days is None
 

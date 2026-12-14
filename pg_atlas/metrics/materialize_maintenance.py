@@ -292,13 +292,15 @@ def _backlog_scalar_dicts(
     signal: BacklogSignal | None,
     *,
     now: dt.datetime,
+    expected_declared_maintainers: list[str] | None,
+    expected_include_drafts: bool | None,
 ) -> tuple[dict[str, Any], float | None, float | None]:
     """
     Build backlog scalar entries; return rankable (count, median age).
 
-    The open count stays exact under a capped listing, so it can rank even
-    when the median cannot; a zero backlog is a real zero with no ages to
-    take a median of.
+    The open count and median only rank when the collected parameters match
+    the current declared-maintainer and draft rules. A zero backlog is a real
+    zero with no ages to take a median of.
     """
 
     if signal is None:
@@ -346,6 +348,31 @@ def _backlog_scalar_dicts(
             None,
         )
 
+    parameters_match = (
+        signal.declared_maintainers == expected_declared_maintainers and signal.include_drafts == expected_include_drafts
+    )
+    block: dict[str, Any] = {}
+    if signal.declared_maintainers is not None:
+        block["declared_maintainers"] = signal.declared_maintainers
+    if signal.include_drafts is not None:
+        block["include_drafts"] = signal.include_drafts
+
+    if not parameters_match:
+        mismatch = _scalar_entry(
+            STATE_INCOMPLETE,
+            value=signal.open_count,
+            reason=REASON_PARAMETER_MISMATCH,
+            as_of=signal.as_of,
+        )
+        median_mismatch = _scalar_entry(
+            STATE_INCOMPLETE,
+            value=signal.median_open_age_days,
+            reason=REASON_PARAMETER_MISMATCH,
+            as_of=signal.as_of,
+        )
+        block.update({"open_count": mismatch, "median_open_age_days": median_mismatch})
+        return block, None, None
+
     count_entry = _scalar_entry(STATE_OK, value=signal.open_count, as_of=signal.as_of)
 
     if signal.open_count == 0:
@@ -358,7 +385,8 @@ def _backlog_scalar_dicts(
         median_entry = _scalar_entry(STATE_INCOMPLETE, reason=signal.incomplete_reason, as_of=signal.as_of)
         median_value = None
 
-    return {"open_count": count_entry, "median_open_age_days": median_entry}, float(signal.open_count), median_value
+    block.update({"open_count": count_entry, "median_open_age_days": median_entry})
+    return block, float(signal.open_count), median_value
 
 
 def _release_ships_code(releases: list[Release] | None, *, deploy_on_push: bool) -> bool | None:
@@ -525,7 +553,10 @@ def _build_repo_profile(
 
     # --- issue backlog (signal 3) ---
     issue_backlog_block, issue_count, issue_median = _backlog_scalar_dicts(
-        collected.issue_backlog if collected is not None else None, now=now
+        collected.issue_backlog if collected is not None else None,
+        now=now,
+        expected_declared_maintainers=expected_declared_maintainers,
+        expected_include_drafts=None,
     )
     signals["issue_backlog"] = issue_backlog_block
     if issue_count is not None:
@@ -541,7 +572,10 @@ def _build_repo_profile(
         expected_declared_maintainers=expected_declared_maintainers,
     )
     pr_backlog_block, pr_count, pr_median = _backlog_scalar_dicts(
-        collected.pr_backlog if collected is not None else None, now=now
+        collected.pr_backlog if collected is not None else None,
+        now=now,
+        expected_declared_maintainers=expected_declared_maintainers,
+        expected_include_drafts=settings.MAINTENANCE_INCLUDE_DRAFT_PRS,
     )
     pr_resp_block.update(pr_backlog_block)
     signals["pr_responsiveness"] = pr_resp_block

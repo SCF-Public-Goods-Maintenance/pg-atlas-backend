@@ -62,13 +62,16 @@ class OverviewData(msgspec.Struct, omit_defaults=True):
     repository: OverviewRepository | None = None
 
 
-class CreatedAtNode(msgspec.Struct, omit_defaults=True):
+class OpenItemNode(msgspec.Struct, omit_defaults=True):
     createdAt: str
+    isDraft: bool = False
+    authorAssociation: str | None = None
+    author: ActorRef | None = None
 
 
 class OpenItemsConnection(msgspec.Struct, omit_defaults=True):
     totalCount: int = 0
-    nodes: list[CreatedAtNode] | None = None
+    nodes: list[OpenItemNode] | None = None
     pageInfo: PageInfo | None = None
 
 
@@ -225,7 +228,7 @@ query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     issues(states: OPEN, first: %(open_page)d, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
       totalCount
-      nodes { createdAt }
+      nodes { createdAt authorAssociation author { __typename login } }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -240,7 +243,7 @@ query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: %(open_page)d, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
       totalCount
-      nodes { createdAt }
+      nodes { createdAt isDraft authorAssociation author { __typename login } }
       pageInfo { hasNextPage endCursor }
     }
   }

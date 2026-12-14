@@ -126,7 +126,7 @@ class Settings(BaseSettings):
     MAINTENANCE_WINDOW_DAYS: int = Field(default=90, gt=0)
     #: Days a community issue or PR may wait for its first maintainer
     #: response and still count as responded within the interval.
-    MAINTENANCE_RESPONSE_INTERVAL_DAYS: int = Field(default=7, gt=0)
+    MAINTENANCE_RESPONSE_INTERVAL_DAYS: int = Field(default=14, gt=0)
     #: Release cadence: the median gap runs over the last N shipping events;
     #: fewer distinct dates than the minimum leave the median gap unavailable.
     MAINTENANCE_CADENCE_LAST_N_EVENTS: int = Field(default=10, gt=1)
@@ -135,7 +135,7 @@ class Settings(BaseSettings):
     #: measurement parameters: prereleases as shipping events in the GitHub
     #: Releases fallback, draft PRs in the community PR cohort.
     MAINTENANCE_INCLUDE_PRERELEASES: bool = True
-    MAINTENANCE_INCLUDE_DRAFT_PRS: bool = True
+    MAINTENANCE_INCLUDE_DRAFT_PRS: bool = False
     #: Per-repo caps for the GitHub collection: listing pages per item type,
     #: total API requests, and wall-clock seconds. A capped repo is recorded
     #: incomplete for the affected signals, never silently mixed into results.

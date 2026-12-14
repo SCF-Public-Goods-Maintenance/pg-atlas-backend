@@ -612,11 +612,10 @@ class _MaintenanceCollector:
 
     def raise_pending_halt(self) -> None:
         """
-        Re-raise a halt that a phase absorbed after salvaging partial data.
+        Re-raise a halt absorbed after a partial listing.
 
-        A backlog listing keeps its exact server-side count and any fetched
-        age prefix when a continuation page hits the shared budget; the halt
-        is then re-raised here so no later phase starts.
+        An incomplete backlog cannot supply exact community-authored counts;
+        the halt is re-raised here so no later phase starts.
         """
 
         if self._pending_halt is not None:
@@ -691,14 +690,13 @@ class _MaintenanceCollector:
         return data.repository
 
     async def collect_open_ages(self, *, pulls: bool) -> BacklogSignal:
-        """Walk the open listing oldest-first and build the backlog snapshot."""
+        """Walk the complete open listing oldest-first and build the filtered backlog snapshot."""
 
         query = OPEN_PULLS_QUERY if pulls else OPEN_ISSUES_QUERY
-        created_ats: list[dt.datetime] = []
-        total_count = 0
         listing_complete = False
         halt_reason: str | None = None
         after: str | None = None
+        created_ats_filtered: list[dt.datetime] = []
 
         for page_index in range(settings.MAINTENANCE_ITEM_PAGE_CAP):
             variables = {"owner": self._owner, "name": self._repo, "after": after}
@@ -714,9 +712,8 @@ class _MaintenanceCollector:
                 if page_index == 0:
                     raise
 
-                # The count from the first page is a server-side total and
-                # stays exact; salvage it and the fetched age prefix, then
-                # let the orchestrator re-raise so no later phase starts.
+                # A partial listing cannot supply an exact filtered count.
+                # Re-raise through the collector so no later phase starts.
                 self._pending_halt = halt
                 halt_reason = halt.reason
                 break
@@ -724,27 +721,46 @@ class _MaintenanceCollector:
             if connection is None:
                 raise _CollectionHalt(REASON_QUERY_ERROR, "open listing not returned")
 
-            total_count = connection.totalCount
-            created_ats.extend(_parse_iso(node.createdAt) for node in connection.nodes or [])
+            for node in connection.nodes or []:
+                if _is_bot_actor(node.author):
+                    continue
+
+                if node.authorAssociation in MAINTAINER_ASSOCIATIONS or _is_declared_maintainer(
+                    node.author, self._declared_maintainers
+                ):
+                    continue
+
+                if pulls and node.isDraft and not settings.MAINTENANCE_INCLUDE_DRAFT_PRS:
+                    continue
+
+                created_ats_filtered.append(_parse_iso(node.createdAt))
 
             page_info = connection.pageInfo
             if page_info is None or not page_info.hasNextPage or not page_info.endCursor:
                 listing_complete = True
                 break
 
-            if len(created_ats) > total_count // 2:
-                # The oldest-first prefix already contains the middle order
-                # statistic: the median is exact, further pages add nothing.
-                break
-
             after = page_info.endCursor
 
+        if not listing_complete:
+            return compute_backlog(
+                [],
+                None,
+                now=self._now,
+                as_of=self._now.isoformat(),
+                incomplete_reason=halt_reason if halt_reason is not None else REASON_PAGE_CAP,
+                declared_maintainers=self._declared_maintainers,
+                include_drafts=settings.MAINTENANCE_INCLUDE_DRAFT_PRS if pulls else None,
+            )
+
         return compute_backlog(
-            created_ats,
-            total_count,
+            created_ats_filtered,
+            len(created_ats_filtered),
             now=self._now,
             as_of=self._now.isoformat(),
             incomplete_reason=halt_reason if halt_reason is not None else (None if listing_complete else REASON_PAGE_CAP),
+            declared_maintainers=self._declared_maintainers,
+            include_drafts=settings.MAINTENANCE_INCLUDE_DRAFT_PRS if pulls else None,
         )
 
     async def collect_issue_cohort(self) -> ResponsivenessSignal:
