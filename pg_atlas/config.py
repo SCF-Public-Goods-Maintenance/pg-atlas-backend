@@ -126,7 +126,7 @@ class Settings(BaseSettings):
     MAINTENANCE_WINDOW_DAYS: int = Field(default=90, gt=0)
     #: Days a community issue or PR may wait for its first maintainer
     #: response and still count as responded within the interval.
-    MAINTENANCE_RESPONSE_INTERVAL_DAYS: int = Field(default=7, gt=0)
+    MAINTENANCE_RESPONSE_INTERVAL_DAYS: int = Field(default=14, gt=0)
     #: Release cadence: the median gap runs over the last N shipping events;
     #: fewer distinct dates than the minimum leave the median gap unavailable.
     MAINTENANCE_CADENCE_LAST_N_EVENTS: int = Field(default=10, gt=1)
