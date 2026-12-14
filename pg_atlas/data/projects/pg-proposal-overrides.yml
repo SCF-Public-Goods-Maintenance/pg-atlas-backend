@@ -119,7 +119,7 @@ daoip-5:scf:project:lumen_loop:
   activity_status: "live"
   git_owner_url: "https://github.com/lumenloop"
   git_repo_urls:
-    - "https://github.com/lumenloop/lumenloop-backend"
+    - "https://github.com/lumenloop/lumenloop-ng"
     - "https://github.com/lumenloop/stellar-ecosystem-db"
     - "https://github.com/lumenloop/lumenloop-skills"
   category: "Ecosystem Visibility"
@@ -136,6 +136,9 @@ daoip-5:scf:project:lumen_loop:
           - source: "stroopies"
             token_id: 8
             ledger: 65680233
+          - source: "proposal"
+            path: "docs/projects/lumen-loop.md"
+            commit_sha: "519ba9f3acf30d9ebf6af0944c46f7f8f9d7bb6a"
           - source: "project_page"
             path: "docs/projects/lumen-loop.md"
             commit_sha: "4db798a25d2000ef805c18db12264066a33a438b"
