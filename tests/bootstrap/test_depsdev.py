@@ -1,5 +1,4 @@
 """
-
 Unit tests for ``pg_atlas.procrastinate.depsdev``.
 
 SPDX-FileCopyrightText: 2026 PG Atlas contributors
