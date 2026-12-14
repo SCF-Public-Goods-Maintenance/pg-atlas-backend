@@ -1,5 +1,4 @@
 """
-
 Async wrapper around the deps.dev gRPC Insights API.
 
 This module uses native async gRPC calls (`grpclib`) and maps protobuf

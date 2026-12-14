@@ -1,5 +1,4 @@
 """
-
 Unit tests for ``pg_atlas.procrastinate.opengrants``.
 
 SPDX-FileCopyrightText: 2026 PG Atlas contributors
