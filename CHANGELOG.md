@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/compare/v0.9.0...v0.9.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **metrics:** exclude maintainer-opened items from backlog count and median_open_days ([#133](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/133)) ([f10b352](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/f10b352fe46512d658d65b67f179f2656de1253f))
+
 ## [0.9.0](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/compare/v0.8.1...v0.9.0) (2026-12-03)
 
 
