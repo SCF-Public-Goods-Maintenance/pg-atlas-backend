@@ -631,15 +631,22 @@ async def handle_sbom_submission(
 
     Steps (with database):
 
-    0.  Check for the presence of the submitted SBOM.
+    0.  Check for an existing pending or processed submission with the same
+        repository and semantic hash.
     1.  Store the raw artifact on the filesystem (idempotent).
     2.  Parse and validate the SPDX 2.3 document.
     3a. On validation failure: commit a ``failed`` ``SbomSubmission`` row and
         re-raise ``SpdxValidationError`` so the router returns 422.
-    3b. On success: commit a ``pending`` ``SbomSubmission`` row.
-    4.  Defer background processing to Procrastinate.
+    3b. On success: commit a ``pending`` ``SbomSubmission`` row and immediately
+        mark older pending submissions for the same repository ``skipped``.
+    4.  Defer repository-level background processing to Procrastinate.
     5.  If the defer fails: mark the pending row ``failed`` and raise
         ``SbomQueueingError`` so the router returns 503.
+
+    Duplicate submissions reference the original pending or processed row and
+    do not add an artifact or enqueue processing. Superseded pending rows
+    reference the newer submission that replaced them. Redirect submissions
+    are terminal skips assigned by the worker and have no replacement link.
 
     Args:
         session: SQLAlchemy ``AsyncSession``, or ``None`` when the database is
@@ -722,14 +729,20 @@ async def handle_sbom_submission(
         select(SbomSubmission)
         .where(SbomSubmission.sbom_content_hash == content_hash_hex)
         .where(SbomSubmission.repository_claim == repository)
-        .where(SbomSubmission.status != SubmissionStatus.failed)
+        .where(SbomSubmission.status.in_([SubmissionStatus.pending, SubmissionStatus.processed]))
     )
     if existing_submission:
+        original_submission_id = existing_submission.id
+
         # construct a modified not-yet-persisted submission
         make_transient(existing_submission)
         existing_submission.id = None  # type: ignore[assignment] # pyright: ignore[reportAttributeAccessIssue]
         existing_submission.actor_claim = actor
         existing_submission.submitted_at = None  # type: ignore[assignment] # pyright: ignore[reportAttributeAccessIssue]
+        existing_submission.status = SubmissionStatus.skipped
+        existing_submission.replaced_by_submission_id = original_submission_id
+        existing_submission.processed_at = None
+        existing_submission.error_detail = None
         # and commit it to the db
         session.add(existing_submission)
         await session.commit()
@@ -757,6 +770,21 @@ async def handle_sbom_submission(
             status=SubmissionStatus.pending,
         )
         session.add(submission)
+        await session.flush()
+
+        older_pending = (
+            await session.scalars(
+                select(SbomSubmission)
+                .where(SbomSubmission.repository_claim == repository)
+                .where(SbomSubmission.status == SubmissionStatus.pending)
+                .where(SbomSubmission.id != submission.id)
+                .order_by(SbomSubmission.submitted_at.asc(), SbomSubmission.id.asc())
+            )
+        ).all()
+        for older_submission in older_pending:
+            older_submission.status = SubmissionStatus.skipped
+            older_submission.replaced_by_submission_id = submission.id
+
         await session.commit()
     except Exception as exc:
         await session.rollback()
@@ -774,10 +802,8 @@ async def handle_sbom_submission(
             logger.exception(f"Failed to commit failure record for {repository}")
         raise
 
-    await session.refresh(submission)
-
     try:
-        enqueued = await defer_sbom_processing(submission.id, repository_claim=repository)
+        enqueued = await defer_sbom_processing(repository, expected_status=SubmissionStatus.pending)
     except Exception as exc:
         await _mark_submission_failed(session, submission.id, str(exc))
         raise SbomQueueingError(f"Could not enqueue SBOM submission {submission.id}") from exc

@@ -177,11 +177,18 @@ class EdgeConfidence(str, enum.Enum):
 
 
 class SubmissionStatus(str, enum.Enum):
-    """Processing state of an artifact-linked audit record."""
+    """
+    Processing state of an artifact-linked audit record.
+
+    ``skipped`` is terminal and never eligible for normal backlog or failed-row
+    retry selection; it distinguishes redirects, duplicates, and superseded
+    submissions from failed and processed submissions.
+    """
 
     pending = "pending"
     processed = "processed"
     failed = "failed"
+    skipped = "skipped"
 
 
 class GithubDependentsRunStatus(str, enum.Enum):

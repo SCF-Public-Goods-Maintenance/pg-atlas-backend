@@ -191,7 +191,10 @@ async def test_handle_sbom_submission_valid(
     assert sub.status == SubmissionStatus.pending
     assert sub.actor_claim == claims["actor"]
     assert sub.processed_at is None
-    defer_mock.assert_awaited_once_with(sub.id, repository_claim=claims["repository"])
+    defer_mock.assert_awaited_once_with(
+        claims["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
     repo_cid = canonical_id_for_github_repo(claims["repository"])
     repo = await db_session.scalar(select(Repo).where(Repo.canonical_id == repo_cid))
@@ -234,11 +237,70 @@ async def test_handle_sbom_submission_is_idempotent(
     second_result = await handle_sbom_submission(db_session, valid_sbom, claims)
     assert second_result.message == "duplicate skipped", "An identical SBOM must not be queued twice."
 
+    submissions = (
+        (
+            await db_session.execute(
+                select(SbomSubmission)
+                .where(SbomSubmission.repository_claim == claims["repository"])
+                .order_by(SbomSubmission.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(submissions) == 2
+    assert submissions[0].status is SubmissionStatus.processed
+    assert submissions[1].status is SubmissionStatus.skipped
+    assert submissions[1].replaced_by_submission_id == submissions[0].id
+
     # Query by the seeded ID to prove processing reused the existing vertex, not a new spelling variant.
     repo = await db_session.scalar(select(Repo).where(Repo.id == existing_repo_id))
     assert repo is not None, "The original Repo row should remain after SBOM processing."
     assert repo.canonical_id == stored_repo_cid, "SBOM processing must not rewrite stored canonical-ID casing."
     assert defer_mock.await_count == 1, "The duplicate submission must not enqueue another processing job."
+
+
+@pytest.mark.skipif(not _DB_AVAILABLE, reason="PG_ATLAS_DATABASE_URL not set")
+async def test_handle_sbom_submission_immediately_supersedes_older_pending_rows(
+    db_session: AsyncSession,
+    cleanup_db_rows_for_db_tests: None,
+    mocker: Any,
+) -> None:
+    """A newer submission marks every older pending submission for the repository skipped."""
+
+    claims = _unique_claims()
+    defer_mock = mocker.AsyncMock()
+    mocker.patch("pg_atlas.ingestion.persist.defer_sbom_processing", new=defer_mock)
+
+    await handle_sbom_submission(db_session, (FIXTURES / "valid.spdx.json").read_bytes(), claims)
+    older = await _submission_for_payload(db_session, (FIXTURES / "valid.spdx.json").read_bytes(), claims)
+
+    await handle_sbom_submission(
+        db_session,
+        (FIXTURES / "github_dep_graph.spdx.json").read_bytes(),
+        claims,
+    )
+
+    await db_session.refresh(older)
+    rows = (
+        (
+            await db_session.execute(
+                select(SbomSubmission)
+                .where(SbomSubmission.repository_claim == claims["repository"])
+                .order_by(SbomSubmission.submitted_at.asc(), SbomSubmission.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    assert len(rows) == 2
+    assert older.status is SubmissionStatus.skipped
+    assert older.replaced_by_submission_id is not None
+
+    latest = rows[-1]
+    assert latest.status is SubmissionStatus.pending
+    assert older.replaced_by_submission_id == latest.id
 
 
 @pytest.mark.skipif(not _DB_AVAILABLE, reason="PG_ATLAS_DATABASE_URL not set")
@@ -280,7 +342,10 @@ async def test_handle_sbom_submission_github_dep_graph(
     assert result.repository == claims["repository"]
     submission = await _submission_for_payload(db_session, raw, claims)
     await parse_sbom_and_persist_graph(db_session, submission.id)
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=claims["repository"])
+    defer_mock.assert_awaited_once_with(
+        claims["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
     assert (
         "pg_atlas.ingestion.persist",
         logging.WARNING,
@@ -415,7 +480,10 @@ async def test_handle_sbom_submission_duplicate_edges(
     assert result.package_count == 109
     submission = await _submission_for_payload(db_session, long_sbom, claims)
     await parse_sbom_and_persist_graph(db_session, submission.id)
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=claims["repository"])
+    defer_mock.assert_awaited_once_with(
+        claims["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
     repo_cid = canonical_id_for_github_repo(claims["repository"])
     repo = await db_session.scalar(select(Repo).where(Repo.canonical_id == repo_cid))
@@ -481,7 +549,10 @@ async def test_handle_sbom_submission_stores_unwrapped_spdx_artifact(
 
     assert result.repository == claims["repository"]
     submission = await _submission_for_payload(db_session, wrapped, claims)
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=claims["repository"])
+    defer_mock.assert_awaited_once_with(
+        claims["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
     stored = await read_artifact(submission.artifact_path)
     stored_json = json.loads(stored)
@@ -512,7 +583,10 @@ async def test_parse_sbom_and_persist_graph_preserves_spdx_relationships(
     await handle_sbom_submission(db_session, raw, claims)
     submission = await _submission_for_payload(db_session, raw, claims)
     await parse_sbom_and_persist_graph(db_session, submission.id)
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=claims["repository"])
+    defer_mock.assert_awaited_once_with(
+        claims["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
     repo_cid = canonical_id_for_github_repo(claims["repository"])
     repo = (await db_session.execute(select(Repo).where(Repo.canonical_id == repo_cid))).scalar_one()
@@ -563,7 +637,10 @@ async def test_parse_sbom_and_persist_graph_reprocessing_keeps_one_nested_edge(
     await handle_sbom_submission(db_session, raw, claims)
     submission = await _submission_for_payload(db_session, raw, claims)
     await parse_sbom_and_persist_graph(db_session, submission.id)
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=claims["repository"])
+    defer_mock.assert_awaited_once_with(
+        claims["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
     submission.status = SubmissionStatus.pending
     submission.processed_at = None
@@ -630,7 +707,10 @@ async def test_parse_sbom_and_persist_graph_falls_back_to_flat_edges_without_rel
     await handle_sbom_submission(db_session, raw, claims)
     submission = await _submission_for_payload(db_session, raw, claims)
     await parse_sbom_and_persist_graph(db_session, submission.id)
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=claims["repository"])
+    defer_mock.assert_awaited_once_with(
+        claims["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
     repo_cid = canonical_id_for_github_repo(claims["repository"])
     repo = (await db_session.execute(select(Repo).where(Repo.canonical_id == repo_cid))).scalar_one()

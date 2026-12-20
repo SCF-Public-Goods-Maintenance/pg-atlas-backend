@@ -22,7 +22,7 @@ import argparse
 import asyncio
 import logging
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from pg_atlas.db_models.base import SubmissionStatus
 from pg_atlas.db_models.sbom_submission import SbomSubmission
@@ -30,7 +30,7 @@ from pg_atlas.db_models.session import get_session_factory
 from pg_atlas.ingestion.queue import defer_sbom_processing
 from pg_atlas.procrastinate.app import mark_stalled_jobs_failed
 
-_N_MOST_RECENT = 7
+_LATEST_FAILED_REPO_LIMIT = 5
 _ERROR_FILTER: tuple[str, ...] = ("No such file or directory",)
 
 logging.basicConfig(
@@ -40,12 +40,12 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-async def seed_reprocess_failed_sboms() -> None:
+async def seed_reprocess_failed_sboms(limit: int = _LATEST_FAILED_REPO_LIMIT) -> None:
     """
-    Defer reprocessing tasks for recent failed SBOM submissions.
+    Defer reprocessing tasks for repositories whose latest submission is failed.
 
-    Rows are filtered to ``status=failed`` and ``error_detail`` values that
-    contain one of the configured ``_ERROR_FILTER`` tokens.
+    Rows are first reduced to one latest submission per repository, then filtered
+    to failed status and configured recoverable error tokens.
     """
 
     stalled_marked = await mark_stalled_jobs_failed(queue_name="sbom")
@@ -54,21 +54,37 @@ async def seed_reprocess_failed_sboms() -> None:
 
     factory = get_session_factory()
     async with factory() as session:
-        error_conditions = tuple(SbomSubmission.error_detail.ilike(f"%{token}%") for token in _ERROR_FILTER)
         stmt = (
-            select(SbomSubmission.id, SbomSubmission.repository_claim)
-            .where(SbomSubmission.status == SubmissionStatus.failed)
-            .where(or_(*error_conditions))
-            .order_by(SbomSubmission.submitted_at.desc())
-            .limit(_N_MOST_RECENT)
+            select(SbomSubmission)
+            .distinct(SbomSubmission.repository_claim)
+            .order_by(
+                SbomSubmission.repository_claim.asc(),
+                SbomSubmission.submitted_at.desc(),
+                SbomSubmission.id.desc(),
+            )
         )
-        submission_rows = (await session.execute(stmt)).all()
+        submission_rows = (await session.execute(stmt)).scalars().all()
+
+    selected_rows = [
+        submission
+        for submission in submission_rows
+        if submission.status is SubmissionStatus.failed
+        and submission.error_detail is not None
+        and any(token in submission.error_detail for token in _ERROR_FILTER)
+    ]
+    selected_rows.sort(
+        key=lambda submission: (
+            submission.submitted_at,
+            submission.id,
+        ),
+        reverse=True,
+    )
+    selected_rows = selected_rows[:limit]
 
     deferred = 0
-    for submission_id, repository_claim in submission_rows:
+    for submission in selected_rows:
         enqueued = await defer_sbom_processing(
-            submission_id=submission_id,
-            repository_claim=repository_claim,
+            repository_claim=submission.repository_claim,
             expected_status=SubmissionStatus.failed,
         )
         if enqueued:
@@ -76,49 +92,61 @@ async def seed_reprocess_failed_sboms() -> None:
 
     logger.info(
         "seed_reprocess_failed_sboms completed: "
-        f"selected={len(submission_rows)} deferred={deferred} "
+        f"selected={len(selected_rows)} deferred={deferred} "
         f"status={SubmissionStatus.failed.value}"
     )
 
 
-async def seed_reprocess_sboms_by_id(
-    submission_ids: list[int],
+async def seed_reprocess_sboms_by_repository(
+    repositories: list[str],
     expected_status: SubmissionStatus = SubmissionStatus.failed,
 ) -> None:
     """
-    Defer reprocessing tasks for explicitly provided SBOM submission ids.
+    Defer reprocessing tasks for explicitly provided repository claims.
 
     Args:
-        submission_ids: SBOM submission primary keys to reprocess.
-        expected_status: Submission status the worker must require for every
-            provided id.
+        repositories: Repository claims to reprocess.
+        expected_status: Status the latest submission for each repository must
+            have when the task runs.
     """
 
-    if not submission_ids:
-        logger.info("No SBOM submission ids provided")
+    if not repositories:
+        logger.info("No SBOM repository claims provided")
         return
 
     stalled_marked = await mark_stalled_jobs_failed(queue_name="sbom")
     if stalled_marked > 0:
         logger.warning(f"Marked {stalled_marked} stalled jobs as failed in queue sbom")
 
-    factory = get_session_factory()
-    async with factory() as session:
-        stmt = select(SbomSubmission.id, SbomSubmission.repository_claim).where(SbomSubmission.id.in_(submission_ids))
-        submission_rows = (await session.execute(stmt)).all()
-
-    rows_by_id = {submission_id: repository_claim for submission_id, repository_claim in submission_rows}
-
     deferred = 0
     selected = 0
-    for submission_id in submission_ids:
-        repository_claim = rows_by_id.get(submission_id)
-        if repository_claim is None:
+    factory = get_session_factory()
+    for repository_claim in repositories:
+        async with factory() as session:
+            latest_submission = await session.scalar(
+                select(SbomSubmission)
+                .where(SbomSubmission.repository_claim == repository_claim)
+                .order_by(
+                    SbomSubmission.submitted_at.desc(),
+                    SbomSubmission.id.desc(),
+                )
+                .limit(1)
+            )
+
+        if latest_submission is None:
+            logger.error(f"No SBOM submission found for repository_claim={repository_claim}")
+            continue
+
+        if latest_submission.status is not expected_status:
+            logger.warning(
+                f"Latest SBOM submission status mismatch: "
+                f"repository_claim={repository_claim} submission_id={latest_submission.id} "
+                f"status={latest_submission.status.value} expected_status={expected_status.value}"
+            )
             continue
 
         selected += 1
         enqueued = await defer_sbom_processing(
-            submission_id=submission_id,
             repository_claim=repository_claim,
             expected_status=expected_status,
         )
@@ -126,45 +154,54 @@ async def seed_reprocess_sboms_by_id(
             deferred += 1
 
     logger.info(
-        "seed_reprocess_sboms_by_id completed: "
-        f"requested={len(submission_ids)} selected={selected} deferred={deferred} "
+        "seed_reprocess_sboms_by_repository completed: "
+        f"requested={len(repositories)} selected={selected} deferred={deferred} "
         f"status={expected_status.value}"
     )
 
 
 def _parse_args() -> argparse.Namespace:
-    """Parse the SBOM reprocessing seed command arguments."""
+    """Parse mutually exclusive repository reprocessing modes."""
 
     parser = argparse.ArgumentParser(description="Defer SBOM submissions for reprocessing")
     parser.add_argument(
-        "submission_ids",
+        "repositories",
         nargs="*",
-        type=int,
-        help="SBOM submission IDs to reprocess; omit to use recent failed submissions",
+        help="Repository claims to reprocess; omit to seed latest failed repositories",
     )
     parser.add_argument(
         "--expected-status",
         type=SubmissionStatus,
-        choices=list(SubmissionStatus),
+        choices=[SubmissionStatus.failed, SubmissionStatus.processed],
         default=SubmissionStatus.failed,
         help="Submission status required by the worker (default: failed)",
     )
+    parser.add_argument(
+        "--latest-failed",
+        type=int,
+        default=_LATEST_FAILED_REPO_LIMIT,
+        help="Number of repositories with latest failed submissions to seed (default: 5)",
+    )
 
     args = parser.parse_args()
-    if not args.submission_ids and args.expected_status is not SubmissionStatus.failed:
-        parser.error("--expected-status may only be changed when submission IDs are provided")
+    if args.latest_failed < 1:
+        parser.error("--latest-failed must be at least 1")
+    if args.repositories and args.latest_failed != _LATEST_FAILED_REPO_LIMIT:
+        parser.error("--latest-failed may only be used without repository arguments")
+    if not args.repositories and args.expected_status is SubmissionStatus.processed:
+        parser.error("--expected-status may only be 'processed' when repository arguments are provided")
 
     return args
 
 
 if __name__ == "__main__":
     args = _parse_args()
-    if args.submission_ids:
+    if args.repositories:
         asyncio.run(
-            seed_reprocess_sboms_by_id(
-                submission_ids=args.submission_ids,
+            seed_reprocess_sboms_by_repository(
+                repositories=args.repositories,
                 expected_status=args.expected_status,
             )
         )
     else:
-        asyncio.run(seed_reprocess_failed_sboms())
+        asyncio.run(seed_reprocess_failed_sboms(limit=args.latest_failed))

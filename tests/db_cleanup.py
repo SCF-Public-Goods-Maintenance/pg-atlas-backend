@@ -107,7 +107,23 @@ async def cleanup_created_rows(
         current_keys = {_format_pk_values(tuple(row)) for row in current_rows.all()}
         created_keys = current_keys - baseline_keys
 
-        for created_key in created_keys:
+        if table_spec.name == "sbom_submissions":
+            created_ids = [created_key[0] for created_key in created_keys]
+            if created_ids:
+                await session.execute(
+                    text(
+                        "DELETE FROM sbom_submissions WHERE id = ANY(:created_ids) AND replaced_by_submission_id IS NOT NULL"
+                    ),
+                    {"created_ids": created_ids},
+                )
+                remaining_rows = await session.execute(
+                    text("SELECT id FROM sbom_submissions WHERE id = ANY(:created_ids)"),
+                    {"created_ids": created_ids},
+                )
+                created_keys = {(row[0],) for row in remaining_rows.all()}
+
+        created_keys_to_delete = sorted(created_keys, reverse=True)
+        for created_key in created_keys_to_delete:
             where_clauses = [f"{column_name} = :pk_{idx}" for idx, column_name in enumerate(table_spec.pk_columns)]
             where_sql = " AND ".join(where_clauses)
             params = {f"pk_{idx}": value for idx, value in enumerate(created_key)}

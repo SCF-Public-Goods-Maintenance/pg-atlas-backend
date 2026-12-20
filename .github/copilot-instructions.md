@@ -4,7 +4,7 @@
 
 When architectural context is needed, do not guess. Instead, use your GitHub tools to explore the
 `SCF-Public-Goods-Maintenance/scf-public-goods-maintenance.github.io` repository. Start by listing
-the `docs/` directory, then read only the .md files relevant to the current task.
+the `docs/pg-atlas/` directory, then read only the .md files relevant to the current task.
 
 ## Docs
 
@@ -46,7 +46,8 @@ comments.
 ## Deliverable Naming
 
 Previous work was organised into deliverables labelled A1, A2, A3 … (from the proposal in
-`SCF-Public-Goods-Maintenance/scf-public-goods-maintenance.github.io`).
+`SCF-Public-Goods-Maintenance/scf-public-goods-maintenance.github.io`). Do not invent new deliverable
+labels; they will be provided if needed.
 
 ## Tooling
 
@@ -81,7 +82,8 @@ Previous work was organised into deliverables labelled A1, A2, A3 … (from the 
 
 - Flat `pg_atlas/` package — no `src/` layout, no `__init__.py` files (namespace packages).
 - Test fixtures in `tests/**/data_fixtures/`.
-- Database migrations in `pg_atlas/migrations/` (Alembic, async engine, 'atlas' branch).
+- Database migrations in `pg_atlas/migrations/` (Alembic, async engine, 'atlas' branch), and the
+  guidance in `pg_atlas/migrations/README.md` applies.
 
 ## Code Style
 

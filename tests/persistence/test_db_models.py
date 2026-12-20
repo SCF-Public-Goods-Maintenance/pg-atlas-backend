@@ -260,6 +260,15 @@ async def test_sbom_submission_content_hash_roundtrip(db_session: AsyncSession) 
     assert result.submitted_at is not None
 
 
+def test_sbom_submission_supports_skipped_status_and_replacement_link() -> None:
+    """Skipped submissions can identify the submission that replaced or originated them."""
+
+    assert SubmissionStatus.skipped.value == "skipped"
+
+    replacement_column = SbomSubmission.__table__.c.replaced_by_submission_id
+    assert replacement_column.nullable is True
+
+
 async def test_gitlog_artifact_roundtrip(db_session: AsyncSession) -> None:
     """Insert GitLogArtifact row and verify round-trip fields."""
 
