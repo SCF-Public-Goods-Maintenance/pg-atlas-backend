@@ -7,9 +7,11 @@ SPDX-License-Identifier: MPL-2.0
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 import pytest_mock
@@ -32,9 +34,8 @@ finally:
         else:
             os.environ["PG_ATLAS_DATABASE_URL"] = _original_pg_atlas_database_url
 
-_N_MOST_RECENT = _seed_reprocess_module._N_MOST_RECENT
 seed_reprocess_failed_sboms = _seed_reprocess_module.seed_reprocess_failed_sboms
-seed_reprocess_sboms_by_id = _seed_reprocess_module.seed_reprocess_sboms_by_id
+seed_reprocess_sboms_by_repository = _seed_reprocess_module.seed_reprocess_sboms_by_repository
 _parse_args = _seed_reprocess_module._parse_args
 
 
@@ -48,9 +49,21 @@ async def test_seed_reprocess_sboms_defers_recent_failed_matches(
 
     session = mocker.AsyncMock()
     execute_result = mocker.Mock()
-    execute_result.all.return_value = [
-        (42, "test-org/test-repo-42"),
-        (41, "test-org/test-repo-41"),
+    execute_result.scalars.return_value.all.return_value = [
+        SimpleNamespace(
+            id=42,
+            repository_claim="test-org/test-repo-42",
+            status=SubmissionStatus.failed,
+            error_detail="No such file or directory",
+            submitted_at=dt.datetime(2026, 1, 2, tzinfo=dt.UTC),
+        ),
+        SimpleNamespace(
+            id=41,
+            repository_claim="test-org/test-repo-41",
+            status=SubmissionStatus.failed,
+            error_detail="No such file or directory",
+            submitted_at=dt.datetime(2026, 1, 1, tzinfo=dt.UTC),
+        ),
     ]
     session.execute = mocker.AsyncMock(return_value=execute_result)
 
@@ -81,20 +94,18 @@ async def test_seed_reprocess_sboms_defers_recent_failed_matches(
         )
     )
 
-    assert "ORDER BY sbom_submissions.submitted_at DESC" in sql
-    assert f"LIMIT {_N_MOST_RECENT}" in sql
-    assert "error_detail" in sql
-    assert "failed" in sql
+    assert "DISTINCT ON (sbom_submissions.repository_claim)" in sql
+    assert "ORDER BY sbom_submissions.repository_claim ASC" in sql
+    assert "sbom_submissions.submitted_at DESC" in sql
+    assert "sbom_submissions.id DESC" in sql
 
     first_call = defer_mock.await_args_list[0]
     second_call = defer_mock.await_args_list[1]
     assert first_call.kwargs == {
-        "submission_id": 42,
         "repository_claim": "test-org/test-repo-42",
         "expected_status": SubmissionStatus.failed,
     }
     assert second_call.kwargs == {
-        "submission_id": 41,
         "repository_claim": "test-org/test-repo-41",
         "expected_status": SubmissionStatus.failed,
     }
@@ -110,7 +121,7 @@ async def test_seed_reprocess_sboms_skips_defer_when_no_matches(
 
     session = mocker.AsyncMock()
     execute_result = mocker.Mock()
-    execute_result.all.return_value = []
+    execute_result.scalars.return_value.all.return_value = []
     session.execute = mocker.AsyncMock(return_value=execute_result)
 
     session_context = mocker.AsyncMock()
@@ -134,7 +145,7 @@ async def test_seed_reprocess_sboms_skips_defer_when_no_matches(
     defer_mock.assert_not_awaited()
 
 
-async def test_seed_reprocess_sboms_by_id_defers_matching_rows(
+async def test_seed_reprocess_sboms_by_repository_defers_matching_rows(
     mocker: pytest_mock.MockerFixture,
 ) -> None:
     mark_mock = mocker.patch(
@@ -143,12 +154,13 @@ async def test_seed_reprocess_sboms_by_id_defers_matching_rows(
     )
 
     session = mocker.AsyncMock()
-    execute_result = mocker.Mock()
-    execute_result.all.return_value = [
-        (42, "test-org/test-repo-42"),
-        (99, "test-org/test-repo-99"),
-    ]
-    session.execute = mocker.AsyncMock(return_value=execute_result)
+    session.scalar = mocker.AsyncMock(
+        return_value=SimpleNamespace(
+            id=42,
+            repository_claim="test-org/test-repo-42",
+            status=SubmissionStatus.failed,
+        )
+    )
 
     session_context = mocker.AsyncMock()
     session_context.__aenter__.return_value = session
@@ -165,20 +177,19 @@ async def test_seed_reprocess_sboms_by_id_defers_matching_rows(
         new=defer_mock,
     )
 
-    await seed_reprocess_sboms_by_id(
-        submission_ids=[42, 43],
-        expected_status=SubmissionStatus.pending,
+    await seed_reprocess_sboms_by_repository(
+        repositories=["test-org/test-repo-42"],
+        expected_status=SubmissionStatus.failed,
     )
 
     mark_mock.assert_awaited_once_with(queue_name="sbom")
     assert defer_mock.await_args_list[0].kwargs == {
-        "submission_id": 42,
         "repository_claim": "test-org/test-repo-42",
-        "expected_status": SubmissionStatus.pending,
+        "expected_status": SubmissionStatus.failed,
     }
 
 
-async def test_seed_reprocess_sboms_by_id_skips_missing_rows(
+async def test_seed_reprocess_sboms_by_repository_skips_missing_rows(
     mocker: pytest_mock.MockerFixture,
 ) -> None:
     mocker.patch(
@@ -187,10 +198,7 @@ async def test_seed_reprocess_sboms_by_id_skips_missing_rows(
     )
 
     session = mocker.AsyncMock()
-    execute_result = mocker.Mock()
-    execute_result.all.return_value = []
-    session.execute = mocker.AsyncMock(return_value=execute_result)
-
+    session.scalar = mocker.AsyncMock(return_value=None)
     session_context = mocker.AsyncMock()
     session_context.__aenter__.return_value = session
     mocker.patch(
@@ -204,7 +212,7 @@ async def test_seed_reprocess_sboms_by_id_skips_missing_rows(
         new=defer_mock,
     )
 
-    await seed_reprocess_sboms_by_id([404])
+    await seed_reprocess_sboms_by_repository(["test-org/missing-repo"])
 
     defer_mock.assert_not_awaited()
 
@@ -212,11 +220,15 @@ async def test_seed_reprocess_sboms_by_id_skips_missing_rows(
 def test_parse_args_defaults_to_failed_status(
     mocker: pytest_mock.MockerFixture,
 ) -> None:
-    mocker.patch.object(sys, "argv", ["seed_reprocess_sboms.py", "42", "43"])
+    mocker.patch.object(
+        sys,
+        "argv",
+        ["seed_reprocess_sboms.py", "test-org/test-repo-42", "test-org/test-repo-43"],
+    )
 
     args = _parse_args()
 
-    assert args.submission_ids == [42, 43]
+    assert args.repositories == ["test-org/test-repo-42", "test-org/test-repo-43"]
     assert args.expected_status is SubmissionStatus.failed
 
 
@@ -226,22 +238,27 @@ def test_parse_args_accepts_explicit_status(
     mocker.patch.object(
         sys,
         "argv",
-        ["seed_reprocess_sboms.py", "42", "--expected-status", "pending"],
+        [
+            "seed_reprocess_sboms.py",
+            "test-org/test-repo",
+            "--expected-status",
+            "processed",
+        ],
     )
 
     args = _parse_args()
 
-    assert args.submission_ids == [42]
-    assert args.expected_status is SubmissionStatus.pending
+    assert args.repositories == ["test-org/test-repo"]
+    assert args.expected_status is SubmissionStatus.processed
 
 
-def test_parse_args_rejects_non_failed_status_without_ids(
+def test_parse_args_rejects_processed_status_without_repositories(
     mocker: pytest_mock.MockerFixture,
 ) -> None:
     mocker.patch.object(
         sys,
         "argv",
-        ["seed_reprocess_sboms.py", "--expected-status", "pending"],
+        ["seed_reprocess_sboms.py", "--expected-status", "processed"],
     )
 
     with pytest.raises(SystemExit, match="2"):

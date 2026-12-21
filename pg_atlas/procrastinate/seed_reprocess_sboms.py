@@ -23,6 +23,7 @@ import asyncio
 import logging
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 
 from pg_atlas.db_models.base import SubmissionStatus
 from pg_atlas.db_models.sbom_submission import SbomSubmission
@@ -56,7 +57,7 @@ async def seed_reprocess_failed_sboms(limit: int = _LATEST_FAILED_REPO_LIMIT) ->
     async with factory() as session:
         stmt = (
             select(SbomSubmission)
-            .distinct(SbomSubmission.repository_claim)
+            .ext(distinct_on(SbomSubmission.repository_claim))
             .order_by(
                 SbomSubmission.repository_claim.asc(),
                 SbomSubmission.submitted_at.desc(),
