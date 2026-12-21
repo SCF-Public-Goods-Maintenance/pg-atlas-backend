@@ -182,7 +182,7 @@ async def test_process_sbom_submission_marks_pending_row_processed(
     raw_body = (FIXTURES / "valid.spdx.json").read_bytes()
     submission = await _create_submission(db_session, raw_body)
 
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=submission.repository_claim)
 
     await db_session.refresh(submission)
     updated = await db_session.get(SbomSubmission, submission.id)
@@ -225,7 +225,7 @@ async def test_process_sbom_submission_skips_redirect_repo(
     patched_worker_session_factory: None,
     mocker: Any,
 ) -> None:
-    """Redirect submissions become processed without parsing or graph mutation."""
+    """Redirect submissions become skipped without parsing or graph mutation."""
     token = uuid.uuid4().hex
     repository_claim = f"test-org/redirect-{token}"
     target = Repo(
@@ -255,23 +255,23 @@ async def test_process_sbom_submission_skips_redirect_repo(
         new=mocker.AsyncMock(),
     )
 
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=repository_claim)
 
     await db_session.refresh(submission)
-    assert submission.status == SubmissionStatus.processed
+    assert submission.status == SubmissionStatus.skipped
     assert submission.processed_at is None
     assert submission.error_detail is None
     parser_mock.assert_not_awaited()
 
 
-async def test_process_sbom_submission_chains_next_pending_submission_for_same_repo(
+async def test_process_sbom_submission_selects_latest_pending_submission_for_same_repo(
     db_session: AsyncSession,
     cleanup_db_rows_for_queue_tests: None,
     patched_worker_session_factory: None,
     mocker: Any,
 ) -> None:
     """
-    Processing one pending submission queues the next same-repo pending row.
+    The latest pending submission is processed and older pending rows are skipped.
     """
 
     first_raw_body = (FIXTURES / "valid.spdx.json").read_bytes()
@@ -281,28 +281,17 @@ async def test_process_sbom_submission_chains_next_pending_submission_for_same_r
     first_submission_id = first_submission.id
     second_submission_id = second_submission.id
 
-    defer_with_lock_mock = mocker.AsyncMock(return_value=True)
-    mocker.patch("pg_atlas.procrastinate.tasks.defer_with_lock", new=defer_with_lock_mock)
-
-    await process_sbom_submission(submission_id=first_submission_id)
+    await process_sbom_submission(repository_claim=first_submission.repository_claim)
 
     db_session.expire_all()
     updated_first = await db_session.get(SbomSubmission, first_submission_id)
     updated_second = await db_session.get(SbomSubmission, second_submission_id)
     assert updated_first is not None
     assert updated_second is not None
-    assert updated_first.status == SubmissionStatus.processed
-    assert updated_first.processed_at is not None
-    assert updated_second.status == SubmissionStatus.pending
-    assert updated_second.processed_at is None
-
-    defer_with_lock_mock.assert_awaited_once()
-    assert defer_with_lock_mock.await_args.args[0] is process_sbom_submission
-    assert defer_with_lock_mock.await_args.kwargs == {
-        "queueing_lock": f"sbom:{MOCK_OIDC_CLAIMS['repository']}",
-        "submission_id": second_submission_id,
-        "expected_status": SubmissionStatus.pending.value,
-    }
+    assert updated_first.status == SubmissionStatus.skipped
+    assert updated_first.replaced_by_submission_id == second_submission_id
+    assert updated_second.status == SubmissionStatus.processed
+    assert updated_second.processed_at is not None
 
 
 async def test_process_sbom_submission_accepts_legacy_enveloped_artifact(
@@ -318,7 +307,7 @@ async def test_process_sbom_submission_accepts_legacy_enveloped_artifact(
     wrapped = json.dumps({"sbom": inner}).encode()
     submission = await _create_submission(db_session, wrapped)
 
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=submission.repository_claim)
 
     await db_session.refresh(submission)
     updated = await db_session.get(SbomSubmission, submission.id)
@@ -343,7 +332,7 @@ async def test_process_sbom_submission_marks_missing_artifact_failed(
         artifact_path="sboms/does-not-exist.spdx.json",
     )
 
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=submission.repository_claim)
 
     await db_session.refresh(submission)
     updated = await db_session.get(SbomSubmission, submission.id)
@@ -364,7 +353,7 @@ async def test_process_sbom_submission_marks_invalid_artifact_failed(
     raw_body = (FIXTURES / "invalid.spdx.json").read_bytes()
     submission = await _create_submission(db_session, raw_body)
 
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=submission.repository_claim)
 
     await db_session.refresh(submission)
     updated = await db_session.get(SbomSubmission, submission.id)
@@ -402,7 +391,7 @@ async def test_process_sbom_submission_reads_filebase_cid_artifact(
         artifact_path=cid,
     )
 
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=submission.repository_claim)
 
     await db_session.refresh(submission)
     updated = await db_session.get(SbomSubmission, submission.id)
@@ -420,9 +409,9 @@ async def test_process_sbom_submission_is_noop_for_missing_submission(
     """
 
     caplog.set_level("WARNING")
-    await process_sbom_submission(submission_id=999999)
+    await process_sbom_submission(repository_claim="test-org/missing-repository")
 
-    assert "not found" in caplog.text
+    assert "found no matching submission" in caplog.text
 
 
 async def test_process_sbom_submission_is_noop_for_terminal_submission(
@@ -440,7 +429,7 @@ async def test_process_sbom_submission_is_noop_for_terminal_submission(
     await db_session.commit()
 
     pre_repo_ids = (await db_session.execute(select(Repo.canonical_id))).scalars().all()
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=submission.repository_claim)
 
     await db_session.refresh(submission)
     updated = await db_session.get(SbomSubmission, submission.id)
@@ -470,7 +459,7 @@ async def test_process_sbom_submission_reprocesses_failed_when_selected_status_m
     )
 
     await process_sbom_submission(
-        submission_id=submission.id,
+        repository_claim=submission.repository_claim,
         expected_status=SubmissionStatus.failed.value,
     )
 
@@ -498,7 +487,7 @@ async def test_process_sbom_submission_skips_failed_when_default_status_is_pendi
         error_detail="[Errno 2] No such file or directory",
     )
 
-    await process_sbom_submission(submission_id=submission.id)
+    await process_sbom_submission(repository_claim=submission.repository_claim)
 
     await db_session.refresh(submission)
     updated = await db_session.get(SbomSubmission, submission.id)
@@ -518,10 +507,10 @@ async def test_ingest_then_worker_persists_dependency_graph(
     """
 
     client, _ = db_authenticated_client
-    captured_defer_calls: list[tuple[int, str]] = []
+    captured_defer_calls: list[str] = []
 
-    async def _capture_defer(submission_id: int, repository_claim: str) -> None:
-        captured_defer_calls.append((submission_id, repository_claim))
+    async def _capture_defer(repository_claim: str, expected_status: SubmissionStatus = SubmissionStatus.pending) -> None:
+        captured_defer_calls.append(repository_claim)
 
     mocker.patch("pg_atlas.ingestion.persist.defer_sbom_processing", new=_capture_defer)
 
@@ -535,13 +524,22 @@ async def test_ingest_then_worker_persists_dependency_graph(
     assert response.status_code == 202
     assert captured_defer_calls
 
-    await process_sbom_submission(submission_id=captured_defer_calls[0][0])
+    await process_sbom_submission(repository_claim=captured_defer_calls[0])
 
-    submission = await db_session.get(SbomSubmission, captured_defer_calls[0][0])
+    submissions = (
+        (
+            await db_session.execute(
+                select(SbomSubmission).where(SbomSubmission.repository_claim == MOCK_OIDC_CLAIMS["repository"])
+            )
+        )
+        .scalars()
+        .all()
+    )
+    submission = submissions[0] if submissions else None
 
     assert submission is not None
     assert submission.status == SubmissionStatus.processed
-    assert captured_defer_calls[0][1] == MOCK_OIDC_CLAIMS["repository"]
+    assert captured_defer_calls[0] == MOCK_OIDC_CLAIMS["repository"]
 
     expected_repo = "pkg:github/test-org/test-repo"
     repo_row = (await db_session.execute(select(Repo).where(Repo.canonical_id == expected_repo))).scalars().first()

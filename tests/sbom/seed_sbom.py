@@ -65,7 +65,10 @@ async def main() -> None:
         logger.info(f"Created pending SbomSubmission(id={submission.id}). Deferring...")
 
         # Defer to queue
-        await process_sbom_submission.defer_async(submission_id=submission.id)
+        await process_sbom_submission.defer_async(
+            repository_claim=submission.repository_claim,
+            expected_status=SubmissionStatus.pending.value,
+        )
         logger.info("Task deferred to Procrastinate 'sbom' queue.")
 
     await engine.dispose()

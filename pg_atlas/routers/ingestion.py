@@ -26,7 +26,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pg_atlas.auth.oidc import verify_github_oidc_token
@@ -42,6 +42,7 @@ from pg_atlas.storage.artifacts import read_artifact
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["ingestion"])
+_SBOM_INGESTION_ADVISORY_LOCK_NAMESPACE = "sbom-ingestion"
 
 
 # ---------------------------------------------------------------------------
@@ -147,25 +148,61 @@ async def ingest_sbom(
             package count for confirmation.
 
     Raises:
+        HTTPException 409: If another SBOM ingestion for this repository already
+            holds the repository advisory lock.
         HTTPException 422: If the request body is not a valid SPDX 2.3 document.
         HTTPException 503: If the SBOM could not be persisted due to queuing error.
+
+    The repository advisory lock is acquired before reading the request body.
+    It is non-blocking, prevents overlapping ingests for the same repository,
+    and is always released in ``finally``.
     """
-    raw_body = await request.body()
+    lock_acquired = False
 
     try:
-        result = await handle_sbom_submission(session, raw_body, claims)
-    except SpdxValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"error": exc.detail, "messages": exc.messages},
-        ) from exc
-    except SbomQueueingError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
+        if session is not None:
+            lock_acquired = await session.scalar(
+                text("SELECT pg_try_advisory_lock(hashtext(:namespace), hashtext(:repository_claim))"),
+                {
+                    "namespace": _SBOM_INGESTION_ADVISORY_LOCK_NAMESPACE,
+                    "repository_claim": str(claims["repository"]).lower(),
+                },
+            )
+            if not lock_acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "error": "Concurrent SBOM submission",
+                        "repository": claims["repository"],
+                    },
+                )
 
-    return result
+        raw_body = await request.body()
+
+        try:
+            result = await handle_sbom_submission(session, raw_body, claims)
+        except SpdxValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={"error": exc.detail, "messages": exc.messages},
+            ) from exc
+        except SbomQueueingError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+
+        return result
+
+    finally:
+        if session is not None and lock_acquired:
+            await session.execute(
+                text("SELECT pg_advisory_unlock(hashtext(:namespace), hashtext(:repository_claim))"),
+                {
+                    "namespace": _SBOM_INGESTION_ADVISORY_LOCK_NAMESPACE,
+                    "repository_claim": str(claims["repository"]).lower(),
+                },
+            )
 
 
 @router.get(

@@ -94,6 +94,11 @@ _edit the upgrade and downgrade functions manually_
 to handle enum types, data backfills, or any other complex operations
 that Alembic cannot infer automatically.
 
+Always include `uv run alembic check` in your validation; we want to see
+it output "No new upgrade operations detected." It is your responsibility
+as the migration author to cover all ORM model changes in your revisions,
+and that the operations are consistent with `autogenerate`.
+
 ## Stamp the database
 
 In tests or when you want to pretend that a migration has been applied

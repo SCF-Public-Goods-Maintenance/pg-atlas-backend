@@ -61,7 +61,6 @@ async def test_defer_sbom_processing_locks_by_repository_claim(monkeypatch: pyte
     )
 
     enqueued = await defer_sbom_processing(
-        submission_id=42,
         repository_claim="test-org/test-repo",
     )
 
@@ -69,6 +68,7 @@ async def test_defer_sbom_processing_locks_by_repository_claim(monkeypatch: pyte
     defer_with_lock.assert_awaited_once_with(
         fake_task,
         queueing_lock="sbom:test-org/test-repo",
-        submission_id=42,
+        lock="sbom:test-org/test-repo",
+        repository_claim="test-org/test-repo",
         expected_status=SubmissionStatus.pending.value,
     )

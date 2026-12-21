@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from httpx2 import ASGITransport, AsyncClient
 from jwt import PyJWKClientError
 from sqlalchemy import func, select
@@ -41,10 +42,30 @@ from pg_atlas.db_models.base import SubmissionStatus
 from pg_atlas.db_models.sbom_submission import SbomSubmission
 from pg_atlas.db_models.session import maybe_db_session
 from pg_atlas.main import app
+from pg_atlas.routers.ingestion import ingest_sbom
 from tests.conftest import MOCK_OIDC_CLAIMS, get_test_database_url
 from tests.db_cleanup import DB_MODELS_TABLE_SPECS, capture_snapshot, cleanup_created_rows
 
 FIXTURES = Path(__file__).parent / "data_fixtures"
+
+
+async def test_ingest_sbom_conflict_does_not_read_request_body(mocker: Any) -> None:
+    """Lock contention returns 409 before the request body is consumed."""
+
+    session = mocker.MagicMock()
+    session.scalar = mocker.AsyncMock(return_value=False)
+    request = mocker.MagicMock()
+    request.body = mocker.AsyncMock(return_value=b"{}")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await ingest_sbom(
+            request=request,
+            claims=MOCK_OIDC_CLAIMS,
+            session=session,
+        )
+
+    assert exc_info.value.status_code == 409
+    request.body.assert_not_awaited()
 
 
 async def test_missing_auth_header_returns_401(async_client: AsyncClient) -> None:
@@ -263,7 +284,10 @@ async def test_valid_sbom_with_db_queues_processing(
     assert len(submissions) == 1
     submission = submissions[0]
     assert submission.status == SubmissionStatus.pending
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=MOCK_OIDC_CLAIMS["repository"])
+    defer_mock.assert_awaited_once_with(
+        MOCK_OIDC_CLAIMS["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
 
 async def test_duplicate_sbom_does_not_enqueue_again(
@@ -399,7 +423,10 @@ async def test_valid_sbom_stays_pending_when_repo_lock_is_already_queued(
     assert submission.status == SubmissionStatus.pending
     assert submission.error_detail is None
 
-    defer_mock.assert_awaited_once_with(submission.id, repository_claim=MOCK_OIDC_CLAIMS["repository"])
+    defer_mock.assert_awaited_once_with(
+        MOCK_OIDC_CLAIMS["repository"],
+        expected_status=SubmissionStatus.pending,
+    )
 
 
 async def test_no_db_fallback_does_not_enqueue_processing(

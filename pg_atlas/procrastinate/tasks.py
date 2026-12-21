@@ -115,11 +115,10 @@ async def defer_with_lock(task: Any, queueing_lock: str, **kwargs: Any) -> bool:
     """
     try:
         await task.configure(queueing_lock=queueing_lock).defer_async(**kwargs)
-
         return True
+
     except AlreadyEnqueued as exc:
         logger.warning(str(exc))
-
         return False
 
 
@@ -130,75 +129,86 @@ async def defer_with_lock(task: Any, queueing_lock: str, **kwargs: Any) -> bool:
 
 @app.task(queue="sbom")
 async def process_sbom_submission(
-    submission_id: int,
+    repository_claim: str,
     expected_status: str = SubmissionStatus.pending.value,
 ) -> None:
     """
-    Process one SBOM submission from the post-validation queue.
+    Process one repository-level SBOM backlog claim.
 
-    By default this task processes rows in ``pending`` status. Callers may
-    explicitly select another status value (for reprocessing flows). When a
-    repo-scoped lock caused later same-repo submissions to be accepted behind
-    an already-queued job, this task chains the next matching submission after
-    finishing the current one.
+    Normal jobs select the latest ``pending`` submission for ``repository_claim``.
+    Remaining older pending rows are marked ``skipped`` and linked to the selected
+    latest row. Reprocessing jobs select the latest submission regardless of
+    status, then verify that it matches ``expected_status``. Failed verification
+    raises so the Procrastinate job stores the mismatch with its latest-row
+    reference.
+
+    The task never chains to another submission.
     """
 
     status_value = SubmissionStatus(expected_status)
 
-    logger.info(f"process_sbom_submission: submission_id={submission_id} expected_status={status_value.value}")
+    logger.info(f"process_sbom_submission: repository_claim={repository_claim} expected_status={status_value.value}")
 
     factory = get_session_factory()
     async with factory() as session:
-        submission = await session.get(SbomSubmission, submission_id)
-        repository_claim = submission.repository_claim if submission is not None else None
+        if status_value is SubmissionStatus.pending:
+            submission = await session.scalar(
+                select(SbomSubmission)
+                .where(SbomSubmission.repository_claim == repository_claim)
+                .where(SbomSubmission.status == SubmissionStatus.pending)
+                .order_by(SbomSubmission.submitted_at.desc(), SbomSubmission.id.desc())
+                .limit(1)
+            )
+            if submission is not None:
+                older_pending = (
+                    await session.scalars(
+                        select(SbomSubmission)
+                        .where(SbomSubmission.repository_claim == repository_claim)
+                        .where(SbomSubmission.status == SubmissionStatus.pending)
+                        .where(SbomSubmission.id != submission.id)
+                    )
+                ).all()
+                for older_submission in older_pending:
+                    older_submission.status = SubmissionStatus.skipped
+                    older_submission.replaced_by_submission_id = submission.id
+        else:
+            submission = await session.scalar(
+                select(SbomSubmission)
+                .where(SbomSubmission.repository_claim == repository_claim)
+                .order_by(SbomSubmission.submitted_at.desc(), SbomSubmission.id.desc())
+                .limit(1)
+            )
+            if submission is not None and submission.status is not status_value:
+                raise RuntimeError(
+                    f"SBOM reprocessing status mismatch: repository_claim={repository_claim} "
+                    f"latest_submission_id={submission.id} latest_status={submission.status.value} "
+                    f"expected_status={status_value.value}"
+                )
 
-        if submission is not None:
-            canonical_id = f"pkg:github/{repository_claim}"
-            vertex = await get_vertex(session, canonical_id)
-            if isinstance(vertex, RedirectVertex):
-                submission.status = SubmissionStatus.processed
-                submission.processed_at = None
-                submission.error_detail = None
-                await session.commit()
-                logger.info(f"Skipping SBOM processing for redirect vertex {canonical_id}")
+        if submission is None:
+            logger.warning(
+                f"process_sbom_submission found no matching submission: "
+                f"repository_claim={repository_claim} expected_status={status_value.value}"
+            )
+            return
 
-                return
+        canonical_id = f"pkg:github/{repository_claim}"
+        vertex = await get_vertex(session, canonical_id)
+        if isinstance(vertex, RedirectVertex):
+            submission.status = SubmissionStatus.skipped
+            submission.processed_at = None
+            submission.error_detail = None
+            submission.replaced_by_submission_id = None
+            await session.commit()
+            logger.info(f"Skipping SBOM processing for redirect vertex {canonical_id}")
+
+            return
 
         await parse_sbom_and_persist_graph(
             session,
-            submission_id,
+            submission.id,
             expected_status=status_value,
         )
-
-        if repository_claim is None:
-            return
-
-        #: prevent chaining self-loops, see <https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/115>
-        if status_value is SubmissionStatus.processed:
-            return
-
-        next_submission = await session.scalar(
-            select(SbomSubmission)
-            .where(SbomSubmission.repository_claim == repository_claim)
-            .where(SbomSubmission.status == status_value)
-            .where(SbomSubmission.id != submission_id)
-            .order_by(SbomSubmission.submitted_at.asc(), SbomSubmission.id.asc())
-            .limit(1)
-        )
-        if next_submission is None:
-            return
-
-        enqueued = await defer_with_lock(
-            process_sbom_submission,
-            queueing_lock=f"sbom:{repository_claim}",
-            submission_id=next_submission.id,
-            expected_status=status_value.value,
-        )
-        if enqueued:
-            logger.info(
-                "process_sbom_submission chained next same-repo submission: "
-                f"submission_id={submission_id} next_submission_id={next_submission.id} repository_claim={repository_claim}"
-            )
 
 
 # ---------------------------------------------------------------------------

@@ -19,16 +19,17 @@ logger = logging.getLogger(__name__)
 
 
 async def defer_sbom_processing(
-    submission_id: int,
     repository_claim: str,
     expected_status: SubmissionStatus = SubmissionStatus.pending,
 ) -> bool:
     """
-    Defer background processing for one SBOM submission.
+    Defer repository-level background processing for one SBOM backlog.
+
+    The task argument is the OIDC repository claim, not a submission ID. The
+    worker selects the latest submission matching ``expected_status`` and
+    repairs missed pending supersession before processing normal backlog work.
 
     Args:
-        submission_id: Primary key of the ``SbomSubmission`` audit row whose
-            stored artifact should be processed by the background worker.
         repository_claim: The OIDC repository claim for the submission.
         expected_status: Submission status the worker must require before
             processing this row.
@@ -41,25 +42,25 @@ async def defer_sbom_processing(
     from pg_atlas.procrastinate.app import app
     from pg_atlas.procrastinate.tasks import defer_with_lock, process_sbom_submission
 
-    queueing_lock = f"sbom:{repository_claim}"
+    at_most_one_lock = f"sbom:{repository_claim}"
 
     async with app.open_async():
         enqueued = await defer_with_lock(
             process_sbom_submission,
-            queueing_lock=queueing_lock,
-            submission_id=submission_id,
+            queueing_lock=at_most_one_lock,
+            lock=at_most_one_lock,
+            repository_claim=repository_claim,
             expected_status=expected_status.value,
         )
 
     if enqueued:
         logger.info(
-            "Deferred SBOM processing job: "
-            f"submission_id={submission_id} repository_claim={repository_claim} expected_status={expected_status.value}"
+            f"Deferred SBOM processing job: repository_claim={repository_claim} expected_status={expected_status.value}"
         )
     else:
         logger.info(
             "Skipping duplicate SBOM defer request: "
-            f"submission_id={submission_id} repository_claim={repository_claim} expected_status={expected_status.value}"
+            f"repository_claim={repository_claim} expected_status={expected_status.value}"
         )
 
     return enqueued
