@@ -49,6 +49,7 @@ from pg_atlas.db_models.session import get_session_factory
 from pg_atlas.db_models.vertex_ops import get_vertex
 from pg_atlas.gitlog.runtime import process_gitlog_repo_batch
 from pg_atlas.ingestion.persist import parse_sbom_and_persist_graph, strip_purl_version
+from pg_atlas.ingestion.sbom_coverage import get_root_sbom_coverage
 from pg_atlas.procrastinate.app import app
 from pg_atlas.procrastinate.depsdev import (
     DepsDevError,
@@ -977,9 +978,14 @@ async def crawl_package_deps(
             return
 
         source_vertex_id: int = row[0]
+        covered_repo_ids = await get_root_sbom_coverage(session, {source_vertex_id})
+        source_covered = source_vertex_id in covered_repo_ids
 
         # ----- Process each requirement -----
         for req in reqs:
+            if source_covered:
+                continue
+
             dep_purl_type = _purl_type_for_system(req.system)
             dep_canonical_id = f"pkg:{dep_purl_type}/{req.name}" if dep_purl_type else req.name.lower()
 
@@ -998,6 +1004,7 @@ async def crawl_package_deps(
                     in_vertex_id=source_vertex_id,
                     out_vertex_id=dep_vertex_id,
                     version_range=req.version_constraint,
+                    sbom_coverage_checked=True,
                 )
                 # Recurse only if the Repo belongs to a tracked Project.
                 if project_id is not None:
@@ -1022,6 +1029,7 @@ async def crawl_package_deps(
                     in_vertex_id=source_vertex_id,
                     out_vertex_id=dep_vertex_id,
                     version_range=req.version_constraint,
+                    sbom_coverage_checked=True,
                 )
 
         await session.commit()

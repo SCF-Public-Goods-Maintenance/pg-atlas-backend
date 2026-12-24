@@ -222,7 +222,7 @@ async def list_sbom_submissions(
     pagination: Annotated[PaginationParams, Depends()],
     repository: Annotated[
         str | None,
-        Query(description="Filter by repository_claim (exact match)"),
+        Query(description="Filter by repository_claim (case-insensitive match)"),
     ] = None,
 ) -> SbomSubmissionListResponse:
     """
@@ -237,8 +237,8 @@ async def list_sbom_submissions(
     count_q = select(func.count()).select_from(SbomSubmission)
 
     if repository is not None:
-        base = base.where(SbomSubmission.repository_claim == repository)
-        count_q = count_q.where(SbomSubmission.repository_claim == repository)
+        base = base.where(func.lower(SbomSubmission.repository_claim) == repository.lower())
+        count_q = count_q.where(func.lower(SbomSubmission.repository_claim) == repository.lower())
 
     total = (await db.execute(count_q)).scalar_one()
 

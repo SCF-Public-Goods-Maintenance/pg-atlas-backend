@@ -266,6 +266,27 @@ async def test_list_filter_by_repository(
 
 
 @pytest.mark.skipif(not _DB_AVAILABLE, reason="PG_ATLAS_DATABASE_URL not set")
+async def test_list_filter_by_repository_is_case_insensitive(
+    db_client: tuple[AsyncClient, AsyncSession],
+    cleanup_db_rows_for_db_client_tests: None,
+) -> None:
+    """GET /ingest/sbom repository filtering matches GitHub identity case-insensitively."""
+    client, session = db_client
+    repo = _unique_repo("Case-Org/Case-Repo")
+
+    session.add(_make_submission(repo))
+    session.add(_make_submission(repo.swapcase()))
+    await session.commit()
+
+    resp = await client.get("/ingest/sbom", params={"repository": repo.upper()})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 2
+    assert {item["repository_claim"] for item in body["items"]} == {repo, repo.swapcase()}
+
+
+@pytest.mark.skipif(not _DB_AVAILABLE, reason="PG_ATLAS_DATABASE_URL not set")
 async def test_list_pagination(
     db_client: tuple[AsyncClient, AsyncSession],
     cleanup_db_rows_for_db_client_tests: None,

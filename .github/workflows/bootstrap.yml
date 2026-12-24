@@ -228,6 +228,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      - name: Materialize GitHub dependents
+        if: always()
+        run: uv run python -m pg_atlas.metrics.materialize_github_dependents --tee=github-dependents.log
+
       - name: Materialize criticality
         if: always()
         run: uv run python -m pg_atlas.metrics.materialize_criticality --tee=criticality.log
