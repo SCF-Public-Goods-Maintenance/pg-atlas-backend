@@ -67,6 +67,7 @@ class SbomSubmissionResponse(BaseModel):
     artifact_path: str
     status: SubmissionStatus
     error_detail: str | None
+    replaced_by_submission_id: int | None
     submitted_at: dt.datetime
     processed_at: dt.datetime | None
 
