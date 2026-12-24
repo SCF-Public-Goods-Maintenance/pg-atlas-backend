@@ -27,10 +27,10 @@ from pg_atlas.db_models.github_dependents_observation import (
     GithubDependentObservation,
     GithubDependentsCrawlRun,
 )
-from pg_atlas.db_models.repo_vertex import ExternalRepo, RedirectVertex, Repo, RepoVertex
+from pg_atlas.db_models.repo_vertex import ExternalRepo, RedirectVertex, Repo, RepoVertex, forge_owner_lower
 from pg_atlas.db_models.vertex_ops import POLY_LOAD
 from pg_atlas.metrics.maintenance import MAINTENANCE_PROFILE_KEY
-from pg_atlas.routers.common import DbSession, PaginationParams, error_responses, parse_sort_params
+from pg_atlas.routers.common import DbSession, ForgeOwner, PaginationParams, error_responses, parse_sort_params
 from pg_atlas.routers.models import (
     ContributorSummary,
     DepCounts,
@@ -176,6 +176,7 @@ async def list_repos(
     db: DbSession,
     pagination: Annotated[PaginationParams, Depends()],
     project_id: int | None = None,
+    forge_owner: ForgeOwner = None,
     search: Annotated[str | None, Query(max_length=256)] = None,
     sort: Annotated[
         str | None,
@@ -189,6 +190,7 @@ async def list_repos(
     Paginated list of in-ecosystem repos with optional filters and sorting.
 
     - **project_id**: filter to repos belonging to a specific project.
+    - **forge_owner**: repositories owned by this account (exact, case-insensitive).
     - **search**: case-insensitive substring match on `display_name`.
     - **sort**: comma-separated `field:direction` pairs for server-side ordering.
     - Default order is `canonical_id` for deterministic pagination.
@@ -197,6 +199,9 @@ async def list_repos(
 
     if project_id is not None:
         base = base.where(Repo.project_id == project_id)
+
+    if forge_owner is not None:
+        base = base.where(forge_owner_lower == func.lower(forge_owner))
 
     if search is not None:
         base = base.where(Repo.display_name.ilike(f"%{search}%"))
