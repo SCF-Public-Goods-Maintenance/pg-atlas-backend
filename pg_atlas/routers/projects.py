@@ -23,8 +23,8 @@ from pg_atlas.db_models.contributed_to import ContributedTo
 from pg_atlas.db_models.contributor import Contributor
 from pg_atlas.db_models.depends_on import DependsOn
 from pg_atlas.db_models.project import Project
-from pg_atlas.db_models.repo_vertex import Repo
-from pg_atlas.routers.common import DbSession, PaginationParams, error_responses, parse_sort_params
+from pg_atlas.db_models.repo_vertex import Repo, forge_owner_lower
+from pg_atlas.routers.common import DbSession, ForgeOwner, PaginationParams, error_responses, parse_sort_params
 from pg_atlas.routers.models import (
     PaginatedResponse,
     ProjectContributorSummary,
@@ -130,6 +130,7 @@ async def list_projects(
     pagination: Annotated[PaginationParams, Depends()],
     project_type: ProjectType | None = None,
     activity_status: ActivityStatus | None = None,
+    forge_owner: ForgeOwner = None,
     search: Annotated[str | None, Query(max_length=256)] = None,
     sort: Annotated[
         str | None,
@@ -148,6 +149,7 @@ async def list_projects(
 
     - **project_type**: filter by `public-good` or `scf-project`.
     - **activity_status**: filter by lifecycle status (`live`, `in-dev`, etc.).
+    - **forge_owner**: projects with at least one repository owned by this account (exact, case-insensitive).
     - **search**: case-insensitive substring match on `display_name`.
     - **sort**: comma-separated `field:direction` pairs for server-side ordering.
     - **category**: filter by exact project category string.
@@ -160,6 +162,11 @@ async def list_projects(
 
     if activity_status is not None:
         base = base.where(Project.activity_status == activity_status)
+
+    if forge_owner is not None:
+        base = base.where(
+            select(Repo.id).where(Repo.project_id == Project.id, forge_owner_lower == func.lower(forge_owner)).exists()
+        )
 
     if search is not None:
         base = base.where(Project.display_name.ilike(f"%{search}%"))

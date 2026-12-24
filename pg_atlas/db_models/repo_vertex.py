@@ -20,7 +20,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, func, literal_column
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
@@ -289,3 +289,7 @@ class RedirectVertex(RepoVertex):
 
 # Enforce the same identity rule used by case-insensitive vertex lookups.
 Index("uq_repo_vertices_canonical_id_lower", func.lower(RepoVertex.canonical_id), unique=True)
+
+# Keep the delimiter and field number constant so prepared queries match the expression index.
+forge_owner_lower = func.lower(func.split_part(RepoVertex.canonical_id, literal_column("'/'"), literal_column("2")))
+Index("ix_repo_vertices_forge_owner_lower", forge_owner_lower)

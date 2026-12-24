@@ -15,6 +15,7 @@ from __future__ import annotations
 # ``AsyncSession | None`` path (e.g. ingestion's POST) can import from one place.
 __all__ = [
     "DbSession",
+    "ForgeOwner",
     "PaginationParams",
     "error_responses",
     "http_validation_error_detail",
@@ -145,6 +146,15 @@ def require_session(
 
     return session
 
+
+ForgeOwner = Annotated[
+    str | None,
+    Query(
+        max_length=256,
+        pattern=r"^[^/\s]+$",
+        description="Exact, case-insensitive owner segment of a repository ID (e.g. stellar in pkg:github/stellar/sdk).",
+    ),
+]
 
 DbSession = Annotated[AsyncSession, Depends(require_session)]
 """
