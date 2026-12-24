@@ -84,3 +84,50 @@ async def test_project_dep_edges_consistent_with_repo_dep_edges(
     assert beta_dep is not None
     # repo_a1 → repo_b1 = 1 edge
     assert beta_dep["edge_count"] >= 1
+
+
+async def test_forge_owner_filters_projects_and_repos(
+    seeded_client: tuple[AsyncClient, dict[str, Any]],
+) -> None:
+    """Two matching repositories count as one project, even with a page size of one."""
+    client, seed = seeded_client
+    project = seed["project_a"]
+    params = {"forge_owner": "AlPhA-OrG", "limit": 1}
+    projects = await client.get("/projects", params={**params, "category": "infrastructure", "search": project.display_name})
+    assert projects.status_code == 200
+    assert projects.json()["total"] == 1
+    assert projects.json()["items"][0]["canonical_id"] == project.canonical_id
+
+    repos = await client.get("/repos", params={**params, "project_id": project.id, "sort": "display_name:asc", "offset": 1})
+    assert repos.status_code == 200
+    assert repos.json()["total"] == 2
+    assert repos.json()["items"][0]["canonical_id"] == seed["repo_a2"].canonical_id
+
+
+async def test_forge_owner_matches_project_without_owner_url(
+    seeded_client: tuple[AsyncClient, dict[str, Any]],
+) -> None:
+    """A linked repository identifies the owner even when the project has no owner URL."""
+    client, seed = seeded_client
+    project = seed["project_b"]
+    assert project.git_owner_url is None
+
+    response = await client.get("/projects", params={"forge_owner": "beta-org", "search": project.display_name})
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["canonical_id"] == project.canonical_id
+
+
+async def test_forge_owner_requires_exact_segment(
+    seeded_client: tuple[AsyncClient, dict[str, Any]],
+) -> None:
+    """Reject malformed owners and do not match prefixes or other owners."""
+    client, seed = seeded_client
+    for path, item in [("/projects", seed["project_a"]), ("/repos", seed["repo_a1"])]:
+        for owner in ("alpha", "beta-org", "alpha%"):
+            response = await client.get(path, params={"forge_owner": owner, "search": item.display_name})
+            assert response.status_code == 200
+            assert response.json()["total"] == 0
+        for invalid in ("", "alpha-org/repo", "two words", "alpha\x00org"):
+            response = await client.get(path, params={"forge_owner": invalid})
+            assert response.status_code == 422
