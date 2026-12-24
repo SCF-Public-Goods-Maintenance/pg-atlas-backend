@@ -151,7 +151,7 @@ ForgeOwner = Annotated[
     str | None,
     Query(
         max_length=256,
-        pattern=r"^[^/\s]+$",
+        pattern=r"^[^/\s\x00]+$",
         description="Exact, case-insensitive owner segment of a repository ID (e.g. stellar in pkg:github/stellar/sdk).",
     ),
 ]

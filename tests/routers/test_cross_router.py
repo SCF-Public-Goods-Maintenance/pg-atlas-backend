@@ -104,6 +104,20 @@ async def test_forge_owner_filters_projects_and_repos(
     assert repos.json()["items"][0]["canonical_id"] == seed["repo_a2"].canonical_id
 
 
+async def test_forge_owner_matches_project_without_owner_url(
+    seeded_client: tuple[AsyncClient, dict[str, Any]],
+) -> None:
+    """A linked repository identifies the owner even when the project has no owner URL."""
+    client, seed = seeded_client
+    project = seed["project_b"]
+    assert project.git_owner_url is None
+
+    response = await client.get("/projects", params={"forge_owner": "beta-org", "search": project.display_name})
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["canonical_id"] == project.canonical_id
+
+
 async def test_forge_owner_requires_exact_segment(
     seeded_client: tuple[AsyncClient, dict[str, Any]],
 ) -> None:
@@ -114,6 +128,6 @@ async def test_forge_owner_requires_exact_segment(
             response = await client.get(path, params={"forge_owner": owner, "search": item.display_name})
             assert response.status_code == 200
             assert response.json()["total"] == 0
-        for invalid in ("", "alpha-org/repo", "two words"):
+        for invalid in ("", "alpha-org/repo", "two words", "alpha\x00org"):
             response = await client.get(path, params={"forge_owner": invalid})
             assert response.status_code == 422
