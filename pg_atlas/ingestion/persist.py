@@ -44,7 +44,7 @@ from typing import Any, TypedDict
 
 from pydantic import BaseModel
 from spdx_tools.spdx.model import Package
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import make_transient
@@ -229,9 +229,9 @@ async def _replace_root_depends_on_edges(
     """
     Bulk-replace all root ``DependsOn`` edges originating from ``source_id``.
 
-    Deletes every existing outgoing edge for the submitting repo and
-    re-inserts the full set declared in the current SBOM.  This is
-    idempotent: re-ingesting the same SBOM produces an identical edge set.
+    Reconciles every existing outgoing edge for the submitting repo against
+    the full set declared in the current SBOM. Unchanged edges are untouched;
+    only missing, changed, or newly declared edges are mutated.
 
     Args:
         session: Active ``AsyncSession`` already in a transaction.
@@ -240,12 +240,40 @@ async def _replace_root_depends_on_edges(
             the declared dependencies.  ``version_range`` may be an empty
             string, stored as ``NULL``.
     """
-    await session.execute(delete(DependsOn).where(DependsOn.in_vertex_id == source_id))
-    for out_id, version_range in dep_vertex_ids.items():
+    existing_rows = (await session.execute(select(DependsOn).where(DependsOn.in_vertex_id == source_id))).scalars().all()
+    existing_by_target = {edge.out_vertex_id: edge for edge in existing_rows}
+    wanted_targets = set(dep_vertex_ids)
+
+    missing_targets = sorted(set(existing_by_target) - wanted_targets)
+    if missing_targets:
+        await session.execute(
+            delete(DependsOn).where(
+                DependsOn.in_vertex_id == source_id,
+                DependsOn.out_vertex_id.in_(missing_targets),
+            )
+        )
+
+    for out_id in sorted(wanted_targets & set(existing_by_target)):
+        wanted_range = dep_vertex_ids[out_id] or None
+        existing = existing_by_target[out_id]
+        if existing.version_range != wanted_range or existing.confidence != EdgeConfidence.verified_sbom:
+            await session.execute(
+                update(DependsOn)
+                .where(
+                    DependsOn.in_vertex_id == source_id,
+                    DependsOn.out_vertex_id == out_id,
+                )
+                .values(
+                    version_range=wanted_range,
+                    confidence=EdgeConfidence.verified_sbom,
+                )
+            )
+
+    for out_id in sorted(wanted_targets - set(existing_by_target)):
         edge = DependsOn(
             in_vertex_id=source_id,
             out_vertex_id=out_id,
-            version_range=version_range or None,
+            version_range=dep_vertex_ids[out_id] or None,
             confidence=EdgeConfidence.verified_sbom,
         )
         session.add(edge)

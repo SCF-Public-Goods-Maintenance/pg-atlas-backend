@@ -24,13 +24,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from pg_atlas.db_models.base import ActivityStatus, EdgeConfidence, ProjectType, RedirectPredicate, Visibility
+from pg_atlas.db_models.base import (
+    ActivityStatus,
+    EdgeConfidence,
+    ProjectType,
+    RedirectPredicate,
+    SubmissionStatus,
+    Visibility,
+)
 from pg_atlas.db_models.contributed_to import ContributedTo
 from pg_atlas.db_models.contributor import Contributor
 from pg_atlas.db_models.depends_on import DependsOn
 from pg_atlas.db_models.project import Project
 from pg_atlas.db_models.release import Release
 from pg_atlas.db_models.repo_vertex import ExternalRepo, RedirectVertex, Repo, RepoVertex
+from pg_atlas.db_models.sbom_submission import SbomSubmission
 from pg_atlas.db_models.vertex_ops import get_vertex
 from pg_atlas.procrastinate.upserts import (
     absorb_external_repo,
@@ -928,6 +936,97 @@ async def test_upsert_depends_on_insert_update_and_noop(
     assert updated is True
     assert noop is False
     assert edge.version_range == "^2.0"
+
+
+@pytest.mark.skipif(not _DB_AVAILABLE, reason="No database configured")
+async def test_upsert_depends_on_suppresses_inferred_edge_for_processed_root_sbom(
+    upsert_test_env: tuple[async_sessionmaker[AsyncSession], AsyncSession],
+) -> None:
+    factory, session = upsert_test_env
+    del factory
+
+    suffix = uuid4().hex
+    claim = f"covered-org/covered-{suffix}"
+    source = Repo(
+        canonical_id=f"pkg:github/{claim}",
+        display_name=f"covered-{suffix}",
+        visibility=Visibility.public,
+        latest_version="",
+    )
+    target = ExternalRepo(
+        canonical_id=f"pkg:npm/target-{suffix}",
+        display_name=f"target-{suffix}",
+        latest_version="1.0.0",
+    )
+    submission = SbomSubmission(
+        repository_claim=claim,
+        actor_claim="test-user",
+        sbom_content_hash=(uuid4().hex * 2)[:64],
+        artifact_path=f"sboms/{suffix}.spdx.json",
+        status=SubmissionStatus.processed,
+    )
+    session.add_all([source, target, submission])
+    await session.flush()
+
+    created = await upsert_depends_on(
+        session=session,
+        in_vertex_id=source.id,
+        out_vertex_id=target.id,
+        confidence=EdgeConfidence.inferred_shadow,
+    )
+    await session.flush()
+
+    edge = await session.scalar(
+        select(DependsOn).where(
+            DependsOn.in_vertex_id == source.id,
+            DependsOn.out_vertex_id == target.id,
+        )
+    )
+
+    assert created is False
+    assert edge is None
+
+
+@pytest.mark.skipif(not _DB_AVAILABLE, reason="No database configured")
+async def test_upsert_depends_on_checked_coverage_skips_fallback(
+    upsert_test_env: tuple[async_sessionmaker[AsyncSession], AsyncSession],
+) -> None:
+    factory, session = upsert_test_env
+    del factory
+
+    suffix = uuid4().hex
+    source = Repo(
+        canonical_id=f"pkg:github/check-org/check-{suffix}",
+        display_name=f"check-{suffix}",
+        visibility=Visibility.public,
+        latest_version="",
+    )
+    target = ExternalRepo(
+        canonical_id=f"pkg:npm/check-target-{suffix}",
+        display_name=f"check-target-{suffix}",
+        latest_version="1.0.0",
+    )
+    session.add_all([source, target])
+    await session.flush()
+
+    created = await upsert_depends_on(
+        session=session,
+        in_vertex_id=source.id,
+        out_vertex_id=target.id,
+        confidence=EdgeConfidence.inferred_shadow,
+        sbom_coverage_checked=True,
+    )
+    await session.flush()
+
+    edge = await session.scalar(
+        select(DependsOn).where(
+            DependsOn.in_vertex_id == source.id,
+            DependsOn.out_vertex_id == target.id,
+        )
+    )
+
+    assert created is True
+    assert edge is not None
 
 
 @pytest.mark.skipif(not _DB_AVAILABLE, reason="No database configured")

@@ -888,13 +888,23 @@ async def upsert_depends_on(
     out_vertex_id: int,
     version_range: str | None = None,
     confidence: EdgeConfidence = EdgeConfidence.inferred_shadow,
+    sbom_coverage_checked: bool = False,
 ) -> bool:
     """
     Insert a ``DependsOn`` edge atomically.
 
     On conflict, updates mutable fields while preserving stronger confidence.
+    Inferred edges are suppressed for covered root repositories unless the caller
+    already checked and provided ``sbom_coverage_checked=True``.
     Returns ``True`` when a row is inserted or updated, ``False`` for no-op.
     """
+    if confidence is EdgeConfidence.inferred_shadow and not sbom_coverage_checked:
+        from pg_atlas.ingestion.sbom_coverage import get_root_sbom_coverage
+
+        covered_repo_ids = await get_root_sbom_coverage(session, {in_vertex_id})
+        if in_vertex_id in covered_repo_ids:
+            return False
+
     stmt = insert(DependsOn).values(
         in_vertex_id=in_vertex_id,
         out_vertex_id=out_vertex_id,

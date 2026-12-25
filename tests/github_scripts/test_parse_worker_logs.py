@@ -12,16 +12,29 @@ from pathlib import Path
 
 
 def test_parse_bootstrap_log(tmp_path: Path) -> None:
-    log_content = """
-2026-07-17 10:05:00,123 INFO     worker: Starting
-Queue opengrants final status counts: todo=0 doing=0 succeeded=5 failed=0 cancelled=0 aborted=0
-2026-07-17 10:06:00,456 WARNING  task: Something odd happened
-Queue package-deps final status counts: todo=1 doing=0 succeeded=3 failed=1 cancelled=0 aborted=0
-Queue registry-crawl final status counts: todo=0 doing=0 succeeded=2 failed=0 cancelled=0 aborted=0
-2026-07-17 10:06:01,005 WARNING  task: another blemish
-2026-07-17 10:06:01,456 WARNING  task: registry-crawl unsupported ecosystem: system=CARGO purls=pkg:cargo/org/a pkg:cargo/org/b
-2026-07-17 10:07:00,789 ERROR    task: Critical failure
-"""
+    log_content = (
+        "2026-07-17 10:05:00,123 INFO     worker: Starting\n"
+        "Queue opengrants final status counts: todo=0 doing=0 succeeded=5 failed=0 cancelled=0 aborted=0\n"
+        "2026-07-17 10:06:00,456 WARNING  task: Something odd happened\n"
+        "Queue package-deps final status counts: todo=1 doing=0 succeeded=3 failed=1 cancelled=0 aborted=0\n"
+        "Queue registry-crawl final status counts: todo=0 doing=0 succeeded=2 failed=0 cancelled=0 aborted=0\n"
+        "2026-07-17 10:06:01,100 INFO     procrastinate.worker.worker: "
+        "Starting job pg_atlas.procrastinate.tasks.crawl_github_dependents"
+        "[101](repo='org/repo-a', owner='org')\n"
+        "2026-07-17 10:06:01,200 INFO     procrastinate.worker: "
+        "Job pg_atlas.procrastinate.tasks.crawl_github_dependents"
+        "[101](repo='org/repo-a', owner='org') ended with status: Success, lasted 1.000 s\n"
+        "2026-07-17 10:06:01,300 INFO     procrastinate.worker.worker: "
+        "Starting job pg_atlas.procrastinate.tasks.crawl_github_dependents"
+        "[102](repo='org/repo-b', owner='org')\n"
+        "2026-07-17 10:06:01,400 ERROR    procrastinate.worker: "
+        "Job pg_atlas.procrastinate.tasks.crawl_github_dependents"
+        "[102](repo='org/repo-b', owner='org') ended with status: Failed, lasted 1.000 s\n"
+        "2026-07-17 10:06:01,005 WARNING  task: another blemish\n"
+        "2026-07-17 10:06:01,456 WARNING  task: registry-crawl unsupported ecosystem: "
+        "system=CARGO purls=pkg:cargo/org/a pkg:cargo/org/b\n"
+        "2026-07-17 10:07:00,789 ERROR    task: Critical failure\n"
+    )
     log_file = tmp_path / "bootstrap.log"
     log_file.write_text(log_content)
 
@@ -50,6 +63,9 @@ Queue registry-crawl final status counts: todo=0 doing=0 succeeded=2 failed=0 ca
     assert "unsupported_ecosystem_group_count=1" in stdout
     assert "unsupported_ecosystem_purl_count=2" in stdout
     assert "- CARGO (2): pkg:cargo/org/a pkg:cargo/org/b" in stdout
+    assert "github_dependents_crawl_started=2" in stdout
+    assert "github_dependents_crawl_succeeded=1" in stdout
+    assert "github_dependents_crawl_failed=1" in stdout
 
 
 def test_parse_sbom_log(tmp_path: Path) -> None:
@@ -116,6 +132,40 @@ Gitlog terminal failures marked private: https://github.com/org/private-repo
     assert "total_rate_limit_hits=5" in stdout
     assert "terminal_failures_marked_private=https://github.com/org/private-repo" in stdout
     assert "gh_auth_status=gh auth status: logged in" in stdout
+
+
+def test_parse_github_dependents_materialization_log(tmp_path: Path) -> None:
+    log_content = (
+        "2026-07-17 10:05:00,123 INFO     __main__: GitHub dependents materialization: "
+        "active_observations_seen=2320 resolved_active_observations=55 "
+        "active_edges_created=39 retired_observations_seen=13 "
+        "resolved_retired_observations=0 retired_edges_removed=0 "
+        "duration_seconds=0.109\n"
+    )
+    log_file = tmp_path / "github-dependents.log"
+    log_file.write_text(log_content)
+
+    script_path = Path(__file__).parent.parent.parent / ".github" / "scripts" / "parse-materialize-github-dependents-log.py"
+
+    env = os.environ.copy()
+    env.pop("GITHUB_OUTPUT", None)
+
+    result = subprocess.run(
+        [sys.executable, str(script_path), str(log_file)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+
+    stdout = result.stdout
+    assert "github_dependents_active_observations=2320" in stdout
+    assert "github_dependents_resolved_active_observations=55" in stdout
+    assert "github_dependents_active_edges_created=39" in stdout
+    assert "github_dependents_retired_observations=13" in stdout
+    assert "github_dependents_resolved_retired_observations=0" in stdout
+    assert "github_dependents_retired_edges_removed=0" in stdout
+    assert "github_dependents_duration_seconds=0.109" in stdout
 
 
 def test_parse_adoption_log(tmp_path: Path) -> None:
