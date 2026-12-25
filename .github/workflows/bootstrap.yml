@@ -163,6 +163,7 @@ jobs:
     timeout-minutes: 240
     env:
       PG_ATLAS_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PG_ATLAS_GITHUB_DEPENDENTS_ENABLED: ${{ vars.PGA_GITHUB_DEPENDENTS_ENABLED }}
       UV_NO_GROUP: dev
 
     steps:
