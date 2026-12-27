@@ -1081,6 +1081,58 @@ async def test_upsert_depends_on_preserves_verified_confidence(
     assert edge.confidence == EdgeConfidence.verified_sbom
 
 
+@pytest.mark.skipif(not _DB_AVAILABLE, reason="No database configured")
+async def test_upsert_depends_on_preserves_range_when_inferred_range_is_null(
+    upsert_test_env: tuple[async_sessionmaker[AsyncSession], AsyncSession],
+) -> None:
+    factory, session = upsert_test_env
+    del factory
+
+    suffix = uuid4().hex
+    source = Repo(
+        canonical_id=f"pkg:github/range-org/range-source-{suffix}",
+        display_name=f"range-source-{suffix}",
+        visibility=Visibility.public,
+        latest_version="",
+    )
+    target = ExternalRepo(
+        canonical_id=f"pkg:npm/range-target-{suffix}",
+        display_name=f"range-target-{suffix}",
+        latest_version="1.0.0",
+    )
+    session.add_all([source, target])
+    await session.flush()
+
+    await upsert_depends_on(
+        session=session,
+        in_vertex_id=source.id,
+        out_vertex_id=target.id,
+        version_range="^2.0.0",
+        confidence=EdgeConfidence.inferred_shadow,
+    )
+    await session.flush()
+
+    updated = await upsert_depends_on(
+        session=session,
+        in_vertex_id=source.id,
+        out_vertex_id=target.id,
+        version_range=None,
+        confidence=EdgeConfidence.inferred_shadow,
+    )
+    await session.flush()
+
+    edge = await session.scalar(
+        select(DependsOn).where(
+            DependsOn.in_vertex_id == source.id,
+            DependsOn.out_vertex_id == target.id,
+        )
+    )
+
+    assert updated is True
+    assert edge is not None
+    assert edge.version_range == "^2.0.0"
+
+
 # ---------------------------------------------------------------------------
 # record_pushed_at / persist_pushed_at
 # ---------------------------------------------------------------------------

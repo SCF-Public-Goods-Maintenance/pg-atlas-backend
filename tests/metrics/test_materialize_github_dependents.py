@@ -172,3 +172,68 @@ async def test_github_materializer_removes_retired_inferred_edge(
 
     assert result is None
     assert stats.retired_edges_removed == 1
+
+
+async def test_github_materializer_does_not_repeat_retired_edge_deletion(
+    rollback_db_session: AsyncSession,
+) -> None:
+    session = rollback_db_session
+    suffix = uuid4().hex
+    source = Repo(
+        canonical_id=f"pkg:github/source-org/source-{suffix}",
+        display_name=f"source-{suffix}",
+        visibility=Visibility.public,
+        latest_version="",
+    )
+    dependent = Repo(
+        canonical_id=f"pkg:github/dependent-org/dependent-{suffix}",
+        display_name=f"dependent-{suffix}",
+        visibility=Visibility.public,
+        latest_version="",
+    )
+    session.add_all([source, dependent])
+    await session.flush()
+
+    observation = GithubDependentObservation(
+        source_repo_id=source.id,
+        dependent_key=f"dependent-org/dependent-{suffix}",
+        dependent_canonical_id=f"pkg:github/dependent-org/dependent-{suffix}",
+        observed_owner="dependent-org",
+        observed_repo_name=f"dependent-{suffix}",
+        dependent_repo_url=f"https://github.com/dependent-org/dependent-{suffix}",
+        resolved_repo_id=dependent.id,
+        retired_at=dt.datetime.now(dt.UTC),
+    )
+    edge = DependsOn(
+        in_vertex_id=dependent.id,
+        out_vertex_id=source.id,
+        confidence=EdgeConfidence.inferred_shadow,
+    )
+    session.add_all([observation, edge])
+    await session.flush()
+
+    first = await materialize_github_dependents(session)
+    assert first.retired_edges_removed == 1
+
+    session.add(
+        DependsOn(
+            in_vertex_id=dependent.id,
+            out_vertex_id=source.id,
+            version_range="^2.0.0",
+            confidence=EdgeConfidence.inferred_shadow,
+        )
+    )
+    await session.flush()
+
+    second = await materialize_github_dependents(session)
+
+    result = await session.scalar(
+        select(DependsOn).where(
+            DependsOn.in_vertex_id == dependent.id,
+            DependsOn.out_vertex_id == source.id,
+        )
+    )
+
+    assert second.retired_edges_removed == 0
+    assert result is not None
+    assert result.version_range == "^2.0.0"

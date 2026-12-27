@@ -914,7 +914,10 @@ async def upsert_depends_on(
     upsert_stmt = stmt.on_conflict_do_update(
         index_elements=[DependsOn.in_vertex_id, DependsOn.out_vertex_id],
         set_={
-            "version_range": stmt.excluded.version_range,
+            "version_range": case(
+                (stmt.excluded.version_range.is_not(None), stmt.excluded.version_range),
+                else_=DependsOn.version_range,
+            ),
             "confidence": case(
                 (DependsOn.confidence == EdgeConfidence.verified_sbom, DependsOn.confidence),
                 else_=stmt.excluded.confidence,

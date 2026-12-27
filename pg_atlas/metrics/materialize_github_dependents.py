@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pg_atlas.db_models.base import EdgeConfidence
@@ -72,7 +72,11 @@ async def materialize_github_dependents(session: AsyncSession) -> GithubDependen
         .all()
     )
 
-    retired_resolved = [observation for observation in retired_observations if observation.resolved_repo_id is not None]
+    retired_resolved = [
+        observation
+        for observation in retired_observations
+        if observation.resolved_repo_id is not None and observation.inferred_edge_retired_at is None
+    ]
     retired_edges_removed = 0
     for observation in sorted(retired_resolved, key=lambda row: (row.resolved_repo_id or 0, row.source_repo_id)):
         result = await session.execute(
@@ -84,6 +88,12 @@ async def materialize_github_dependents(session: AsyncSession) -> GithubDependen
         )
         rowcount = getattr(result, "rowcount", 0)
         retired_edges_removed += rowcount if isinstance(rowcount, int) else 0
+        await session.execute(
+            update(GithubDependentObservation)
+            .where(GithubDependentObservation.id == observation.id)
+            .where(GithubDependentObservation.inferred_edge_retired_at.is_(None))
+            .values(inferred_edge_retired_at=func.now())
+        )
 
     active_resolved = [observation for observation in active_observations if observation.resolved_repo_id is not None]
     covered_repo_ids = await get_root_sbom_coverage(
@@ -108,6 +118,11 @@ async def materialize_github_dependents(session: AsyncSession) -> GithubDependen
                     DependsOn.confidence == EdgeConfidence.inferred_shadow,
                 )
             )
+            await session.execute(
+                update(GithubDependentObservation)
+                .where(GithubDependentObservation.id == observation.id)
+                .values(inferred_edge_retired_at=None)
+            )
             continue
 
         if await upsert_depends_on(
@@ -118,6 +133,12 @@ async def materialize_github_dependents(session: AsyncSession) -> GithubDependen
             sbom_coverage_checked=True,
         ):
             active_edges_created += 1
+
+        await session.execute(
+            update(GithubDependentObservation)
+            .where(GithubDependentObservation.id == observation.id)
+            .values(inferred_edge_retired_at=None)
+        )
 
     duration_seconds = time.perf_counter() - started_at
 
