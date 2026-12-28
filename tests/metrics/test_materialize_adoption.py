@@ -237,6 +237,7 @@ async def test_materialize_adoption_scores_persists_project_scores(
     assert isinstance(stats, AdoptionMaterializationStats)
     assert stats.repos_seen >= 5
     assert stats.repo_composites_computed >= 3
+    assert stats.projects_seen >= 2
     assert stats.projects_scored >= 2
 
     project_a = await _get_project(rollback_db_session, seeded.project_a_id)

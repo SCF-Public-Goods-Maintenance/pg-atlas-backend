@@ -30,8 +30,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pg_atlas.api_metadata import VERSION
 from pg_atlas.db_models.release import Release, merge_releases
-from pg_atlas.db_models.repo_vertex import Repo
+from pg_atlas.db_models.repo_vertex import Repo, RepoVertex
 from pg_atlas.db_models.vertex_ops import upsert_external_repo
+from pg_atlas.ingestion.sbom_coverage import get_root_sbom_coverage
 from pg_atlas.metrics.adoption import merge_download_into_repo_metadata
 from pg_atlas.procrastinate.upserts import find_repo_by_release_purl, upsert_depends_on
 
@@ -302,8 +303,33 @@ class RegistryCrawler(ABC):
         if crawled.downloads_30d is not None or package_releases:
             await session.flush()
 
+        source_repo_id = source_repo.id
+        reverse_dependent_ids: set[int] = set()
+        dependent_vertices: list[RepoVertex] = []
+        dependents = await self.fetch_dependents(package_name)
+        for dependent in dependents:
+            dep_vertex = await upsert_external_repo(
+                session,
+                canonical_id=dependent.canonical_id,
+                display_name=dependent.display_name,
+                latest_version="",
+                repo_url=dependent.repo_url,
+            )
+            result.vertices_upserted += 1
+            if isinstance(dep_vertex, Repo):
+                reverse_dependent_ids.add(dep_vertex.id)
+
+            dependent_vertices.append(dep_vertex)
+
+        repo_ids = {source_repo_id, *reverse_dependent_ids}
+        covered_repo_ids = await get_root_sbom_coverage(session, repo_ids)
+        source_covered = source_repo_id in covered_repo_ids
+
         # Forward dependencies: this package depends on each dep
         for dep in crawled.dependencies:
+            if source_covered:
+                continue
+
             dep_vertex = await upsert_external_repo(
                 session,
                 canonical_id=dep.canonical_id,
@@ -318,6 +344,7 @@ class RegistryCrawler(ABC):
                 in_vertex_id=source_repo.id,
                 out_vertex_id=dep_vertex.id,
                 version_range=dep.version_range,
+                sbom_coverage_checked=True,
             )
             if edge_result is True:
                 result.edges_created += 1
@@ -325,22 +352,16 @@ class RegistryCrawler(ABC):
                 result.edges_skipped += 1
 
         # Reverse dependents: each dependent depends on this package
-        dependents = await self.fetch_dependents(package_name)
-        for dependent in dependents:
-            dep_vertex = await upsert_external_repo(
-                session,
-                canonical_id=dependent.canonical_id,
-                display_name=dependent.display_name,
-                latest_version="",
-                repo_url=dependent.repo_url,
-            )
-            result.vertices_upserted += 1
+        for dep_vertex in dependent_vertices:
+            if dep_vertex.id in covered_repo_ids:
+                continue
 
             edge_result = await upsert_depends_on(
                 session,
                 in_vertex_id=dep_vertex.id,
                 out_vertex_id=source_repo.id,
                 version_range=None,
+                sbom_coverage_checked=True,
             )
             if edge_result is True:
                 result.edges_created += 1

@@ -132,6 +132,14 @@ class GithubDependentObservation(PgBase):
         default=None,
     )
 
+    #: Last time GitHub observation reconciliation processed a retired inferred
+    #: edge. This prevents repeated materializer passes from undoing an inferred
+    #: edge re-established by another crawler after reactivation.
+    inferred_edge_retired_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=None,
+    )
+
     first_seen_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

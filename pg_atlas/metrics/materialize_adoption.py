@@ -28,7 +28,7 @@ from operator import itemgetter
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pg_atlas.db_models.project import Project
@@ -57,6 +57,7 @@ class AdoptionMaterializationStats:
 
     repos_seen: int
     repo_composites_computed: int
+    projects_seen: int
     projects_scored: int
     duration_seconds: float
 
@@ -135,6 +136,9 @@ async def materialize_adoption_scores(session: AsyncSession) -> AdoptionMaterial
     # --- compute composites and project scores ---
     repo_composites = compute_repo_adoption_composites(canonical_ids, downloads, stars, forks)
     project_scores = compute_project_adoption_scores(project_ids, canonical_ids, repo_composites)
+    projects_seen = await session.scalar(select(func.count()).select_from(Project))
+    if projects_seen is None:
+        projects_seen = 0
 
     # --- bulk-update scored projects ---
     if project_scores:
@@ -165,6 +169,7 @@ async def materialize_adoption_scores(session: AsyncSession) -> AdoptionMaterial
     stats = AdoptionMaterializationStats(
         repos_seen=len(rows),
         repo_composites_computed=len(repo_composites),
+        projects_seen=projects_seen,
         projects_scored=len(project_scores),
         duration_seconds=duration_seconds,
     )
@@ -173,6 +178,7 @@ async def materialize_adoption_scores(session: AsyncSession) -> AdoptionMaterial
         "materialize_adoption_scores: "
         f"repos_seen={stats.repos_seen} "
         f"repo_composites_computed={stats.repo_composites_computed} "
+        f"projects_seen={stats.projects_seen} "
         f"projects_scored={stats.projects_scored} "
         f"duration_seconds={stats.duration_seconds:.3f}"
     )
@@ -194,6 +200,7 @@ async def main() -> None:
         "project adoption materialization finished: "
         f"repos_seen={stats.repos_seen} "
         f"repo_composites_computed={stats.repo_composites_computed} "
+        f"projects_seen={stats.projects_seen} "
         f"projects_scored={stats.projects_scored} "
         f"duration_seconds={stats.duration_seconds:.3f}"
     )

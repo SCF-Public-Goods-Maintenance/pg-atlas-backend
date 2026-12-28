@@ -992,6 +992,7 @@ class GitHubDependentsCrawler(RegistryCrawler):
                     "last_seen_at": func.now(),
                     "retired_at": None,
                     "retired_by_run_id": None,
+                    "inferred_edge_retired_at": None,
                 },
             )
             # One executemany round trip in deterministic key order.

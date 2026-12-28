@@ -99,7 +99,10 @@ class SbomSubmission(PgBase):
 
 # Indexes for common deduplication and audit queries.
 idx_sbom_hash = Index("ix_sbom_submissions_content_hash", SbomSubmission.sbom_content_hash)
-idx_sbom_repo_claim = Index("ix_sbom_submissions_repository_claim", SbomSubmission.repository_claim)
+idx_sbom_repo_claim_lower = Index(
+    "ix_sbom_submissions_repository_claim_lower",
+    func.lower(SbomSubmission.repository_claim),
+)
 idx_sbom_repo_submitted = Index(
     "ix_sbom_submissions_repository_submitted",
     SbomSubmission.repository_claim,

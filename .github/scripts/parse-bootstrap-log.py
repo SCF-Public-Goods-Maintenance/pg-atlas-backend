@@ -18,6 +18,7 @@ SPDX-License-Identifier: MPL-2.0
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -25,26 +26,48 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from worker_log_utils import emit_github_output, parse_base_log_line
 
+_GITHUB_DEPENDENTS_START_RE = re.compile(r"Starting job pg_atlas\.procrastinate\.tasks\.crawl_github_dependents\[")
+_GITHUB_DEPENDENTS_END_RE = re.compile(
+    r"Job pg_atlas\.procrastinate\.tasks\.crawl_github_dependents\[\d+\].* "
+    r"ended with status:\s+(?P<status>\w+)"
+)
 
-def parse_log(log_path: str) -> tuple[dict[str, dict[str, int]], list[str], list[str], dict[str, set[str]]]:
+
+def parse_log(
+    log_path: str,
+) -> tuple[dict[str, dict[str, int]], list[str], list[str], dict[str, set[str]], dict[str, int]]:
     """
     Parse a single log file.
 
     Returns:
-        A tuple of (status_counts_by_queue, warnings, errors, unsupported_purls).
-        All collections are empty if the file does not exist.
+        A tuple of (status_counts_by_queue, warnings, errors, unsupported_purls,
+        github_dependents_counts). All collections are empty if the file does not exist.
     """
     status_counts: dict[str, dict[str, int]] = {}
     warnings: list[str] = []
     errors: list[str] = []
     unsupported_purls: dict[str, set[str]] = {}
+    github_dependents_counts = {"started": 0, "succeeded": 0, "failed": 0}
 
     if not Path(log_path).exists():
-        return status_counts, warnings, errors, unsupported_purls
+        return status_counts, warnings, errors, unsupported_purls, github_dependents_counts
 
     with open(log_path) as f:
         for line in f:
             line = line.rstrip("\n")
+
+            if _GITHUB_DEPENDENTS_START_RE.search(line):
+                github_dependents_counts["started"] += 1
+
+            end_match = _GITHUB_DEPENDENTS_END_RE.search(line)
+            if end_match:
+                if end_match.group("status").lower() == "success":
+                    github_dependents_counts["succeeded"] += 1
+                else:
+                    github_dependents_counts["failed"] += 1
+
+                continue
+
             res = parse_base_log_line(line)
             if not res:
                 continue
@@ -61,7 +84,7 @@ def parse_log(log_path: str) -> tuple[dict[str, dict[str, int]], list[str], list
                 purls = data["purls"]
                 unsupported_purls.setdefault(system, set()).update(purls)
 
-    return status_counts, warnings, errors, unsupported_purls
+    return status_counts, warnings, errors, unsupported_purls, github_dependents_counts
 
 
 def _format_unsupported_ecosystems(unsupported_purls: dict[str, set[str]]) -> str:
@@ -91,14 +114,17 @@ def main() -> None:
     all_warnings: list[str] = []
     all_errors: list[str] = []
     all_unsupported_purls: dict[str, set[str]] = {}
+    github_dependents_counts = {"started": 0, "succeeded": 0, "failed": 0}
 
     for path in sys.argv[1:]:
-        counts, warnings, errors, unsupported_purls = parse_log(path)
+        counts, warnings, errors, unsupported_purls, github_counts = parse_log(path)
         all_counts.update(counts)
         all_warnings.extend(warnings)
         all_errors.extend(errors)
         for system, purls in unsupported_purls.items():
             all_unsupported_purls.setdefault(system, set()).update(purls)
+        for key in github_dependents_counts:
+            github_dependents_counts[key] += github_counts[key]
 
     unsupported_group_count = len(all_unsupported_purls)
     unsupported_purl_count = sum(len(values) for values in all_unsupported_purls.values())
@@ -112,6 +138,9 @@ def main() -> None:
             "unsupported_ecosystem_group_count": str(unsupported_group_count),
             "unsupported_ecosystem_purl_count": str(unsupported_purl_count),
             "unsupported_ecosystems": unsupported_summary,
+            "github_dependents_crawl_succeeded": str(github_dependents_counts["succeeded"]),
+            "github_dependents_crawl_failed": str(github_dependents_counts["failed"]),
+            "github_dependents_crawl_started": str(github_dependents_counts["started"]),
         },
     )
 

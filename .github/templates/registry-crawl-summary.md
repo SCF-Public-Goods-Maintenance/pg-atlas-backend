@@ -7,6 +7,12 @@
 | ----- | --------: | -----: | ------: | --------: |
 | `registry-crawl` | {registry_crawl_succeeded} | {registry_crawl_failed} | {registry_crawl_todo} | {registry_crawl_cancelled} |
 
+### GitHub Dependents Crawler
+
+| Repositories completed | Repositories failed |
+| ---------------------: | ------------------: |
+| {github_dependents_crawl_succeeded} | {github_dependents_crawl_failed} |
+
 - **Trigger**: {trigger}
 - **Run**: [{run_id}]({server_url}/{repository}/actions/runs/{run_id})
 - **Finished**: {finished}
