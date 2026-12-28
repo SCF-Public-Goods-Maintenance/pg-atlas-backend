@@ -17,13 +17,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql import Select
 
-from pg_atlas.db_models.base import ActivityStatus, ProjectType
+from pg_atlas.db_models.base import ActivityStatus, ProjectType, RepoVertexType
 from pg_atlas.db_models.contributed_to import ContributedTo
 from pg_atlas.db_models.contributor import Contributor
 from pg_atlas.db_models.depends_on import DependsOn
 from pg_atlas.db_models.project import Project
-from pg_atlas.db_models.repo_vertex import Repo, forge_owner_lower
+from pg_atlas.db_models.repo_vertex import Repo, RepoVertex, forge_owner_lower
 from pg_atlas.routers.common import DbSession, ForgeOwner, PaginationParams, error_responses, parse_sort_params
 from pg_atlas.routers.models import (
     PaginatedResponse,
@@ -53,6 +54,22 @@ _PROJECT_SORT_FIELDS: dict[str, InstrumentedAttribute[Any]] = {
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def filter_projects_by_forge_owner(base: Select[Project], forge_owner: str | None) -> Select[Project]:
+    """Apply the exact, case-insensitive forge-owner filter to a project query."""
+    if forge_owner is None:
+        return base
+
+    return base.where(
+        select(Repo.id)
+        .where(
+            Repo.project_id == Project.id,
+            RepoVertex.vertex_type == RepoVertexType.repo,
+            forge_owner_lower == func.lower(forge_owner),
+        )
+        .exists()
+    )
 
 
 async def _get_project_or_404(db: AsyncSession, canonical_id: str) -> Project:
@@ -163,10 +180,7 @@ async def list_projects(
     if activity_status is not None:
         base = base.where(Project.activity_status == activity_status)
 
-    if forge_owner is not None:
-        base = base.where(
-            select(Repo.id).where(Repo.project_id == Project.id, forge_owner_lower == func.lower(forge_owner)).exists()
-        )
+    base = filter_projects_by_forge_owner(base, forge_owner)
 
     if search is not None:
         base = base.where(Project.display_name.ilike(f"%{search}%"))

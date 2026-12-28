@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
+from sqlalchemy.sql import Select
 
 from pg_atlas.db_models.base import GithubDependentsRunStatus, RepoVertexType
 from pg_atlas.db_models.contributed_to import ContributedTo
@@ -65,6 +66,17 @@ _REPO_SORT_FIELDS: dict[str, InstrumentedAttribute[Any]] = {
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def filter_repos_by_forge_owner(base: Select[Repo], forge_owner: str | None) -> Select[Repo]:
+    """Apply the exact, case-insensitive forge-owner filter to a repo query."""
+    if forge_owner is None:
+        return base
+
+    return base.where(
+        RepoVertex.vertex_type == RepoVertexType.repo,
+        forge_owner_lower == func.lower(forge_owner),
+    )
 
 
 def _re_encode_purl(canonical_id: str) -> str:  # pyright: ignore[reportUnusedFunction]
@@ -200,8 +212,7 @@ async def list_repos(
     if project_id is not None:
         base = base.where(Repo.project_id == project_id)
 
-    if forge_owner is not None:
-        base = base.where(forge_owner_lower == func.lower(forge_owner))
+    base = filter_repos_by_forge_owner(base, forge_owner)
 
     if search is not None:
         base = base.where(Repo.display_name.ilike(f"%{search}%"))

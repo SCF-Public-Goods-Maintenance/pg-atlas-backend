@@ -14,6 +14,14 @@ from __future__ import annotations
 from typing import Any
 
 from httpx2 import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from pg_atlas.db_models.project import Project
+from pg_atlas.db_models.repo_vertex import Repo
+from pg_atlas.routers.projects import filter_projects_by_forge_owner
+from pg_atlas.routers.repos import filter_repos_by_forge_owner
+from tests.db_introspection import explain
 
 
 async def test_project_repos_match_repo_list_filter(
@@ -131,3 +139,25 @@ async def test_forge_owner_requires_exact_segment(
         for invalid in ("", "alpha-org/repo", "two words", "alpha\x00org"):
             response = await client.get(path, params={"forge_owner": invalid})
             assert response.status_code == 422
+
+
+async def test_forge_owner_repo_query_uses_partial_index(
+    db_session: AsyncSession,
+) -> None:
+    """The repository owner expression includes the Repo polymorphic predicate."""
+    statement = filter_repos_by_forge_owner(select(Repo), "alpha-org")
+
+    plan = await explain(db_session, statement)
+
+    assert "ix_repo_vertices_forge_owner_lower" in plan
+
+
+async def test_forge_owner_project_query_uses_partial_index(
+    db_session: AsyncSession,
+) -> None:
+    """The correlated project lookup includes the same Repo polymorphic predicate."""
+    statement = filter_projects_by_forge_owner(select(Project), "alpha-org")
+
+    plan = await explain(db_session, statement)
+
+    assert "ix_repo_vertices_forge_owner_lower" in plan

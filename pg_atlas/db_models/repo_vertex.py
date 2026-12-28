@@ -292,4 +292,8 @@ Index("uq_repo_vertices_canonical_id_lower", func.lower(RepoVertex.canonical_id)
 
 # Keep the delimiter and field number constant so prepared queries match the expression index.
 forge_owner_lower = func.lower(func.split_part(RepoVertex.canonical_id, literal_column("'/'"), literal_column("2")))
-Index("ix_repo_vertices_forge_owner_lower", forge_owner_lower)
+Index(
+    "ix_repo_vertices_forge_owner_lower",
+    forge_owner_lower,
+    postgresql_where=RepoVertex.vertex_type == RepoVertexType.repo,
+)
