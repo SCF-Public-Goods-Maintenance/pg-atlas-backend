@@ -55,6 +55,7 @@ def error_responses(
     http401: str | None = None,
     http403: str | None = None,
     http404: str | None = None,
+    http409: str | None = None,
     http429: bool = True,
     http503: str | None = None,
 ) -> dict[int | str, dict[str, Any]]:
@@ -94,6 +95,12 @@ def error_responses(
     if http404 is not None:
         responses[status.HTTP_404_NOT_FOUND] = {
             "description": http404,
+            "model": HTTPErrorResponse,
+        }
+
+    if http409 is not None:
+        responses[status.HTTP_409_CONFLICT] = {
+            "description": http409,
             "model": HTTPErrorResponse,
         }
 
