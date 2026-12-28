@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/compare/v0.9.0...v0.10.0) (2026-12-28)
+
+
+### Features
+
+* **API:** filter projects and repositories by forge owner ([#141](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/141)) ([e910e22](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/e910e22062aa1a3710f307bd73f7a91f5a5a74b7))
+* **graph:** integrate GitHub dependents with SBOM coverage ([#142](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/142)) ([b769f3c](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/b769f3c60281d029890a1468a10da9b0e8d5c87a))
+
+
+### Bug Fixes
+
+* **metrics:** exclude maintainer-opened items from backlog count and median_open_days ([#133](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/issues/133)) ([f10b352](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/commit/f10b352fe46512d658d65b67f179f2656de1253f))
+
 ## [0.9.0](https://github.com/SCF-Public-Goods-Maintenance/pg-atlas-backend/compare/v0.8.1...v0.9.0) (2026-12-03)
 
 
