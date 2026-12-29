@@ -22,12 +22,14 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from pg_atlas.auth.oidc import verify_github_oidc_token
 from pg_atlas.db_models.base import SubmissionStatus
@@ -98,6 +100,59 @@ class SbomSubmissionListResponse(BaseModel):
     offset: int
 
 
+@asynccontextmanager
+async def _repository_ingestion_session(engine: AsyncEngine, repository: str) -> AsyncGenerator[AsyncSession, None]:
+    """
+    Yield a session that holds the advisory lock for ``repository``.
+
+    The lock belongs to a PostgreSQL connection, and only that connection can
+    release it. A session bound to the engine returns its connection to the pool
+    on every commit and may continue on another one, which would leave the lock
+    held by an idle pooled connection. This session is therefore bound to a
+    single connection for as long as the lock is held.
+
+    Args:
+        engine: Engine to check the dedicated connection out of.
+        repository: The OIDC ``repository`` claim, e.g. ``"owner/repo"``.
+
+    Raises:
+        HTTPException 409: If another connection already holds the lock.
+    """
+    lock_params = {
+        "namespace": _SBOM_INGESTION_ADVISORY_LOCK_NAMESPACE,
+        "repository_claim": repository.lower(),
+    }
+
+    async with engine.connect() as connection:
+        lock_acquired = await connection.scalar(
+            text("SELECT pg_try_advisory_lock(hashtext(:namespace), hashtext(:repository_claim))"),
+            lock_params,
+        )
+        # End the implicit transaction, so that the session controls its own.
+        # The lock is session-level and survives the commit.
+        await connection.commit()
+
+        if not lock_acquired:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "Concurrent SBOM submission",
+                    "repository": repository,
+                },
+            )
+
+        try:
+            async with AsyncSession(bind=connection, expire_on_commit=False) as session:
+                yield session
+
+        finally:
+            await connection.execute(
+                text("SELECT pg_advisory_unlock(hashtext(:namespace), hashtext(:repository_claim))"),
+                lock_params,
+            )
+            await connection.commit()
+
+
 @router.post(
     "/sbom",
     status_code=status.HTTP_202_ACCEPTED,
@@ -156,54 +211,40 @@ async def ingest_sbom(
 
     The repository advisory lock is acquired before reading the request body.
     It is non-blocking, prevents overlapping ingests for the same repository,
-    and is always released in ``finally``.
+    and is always released on the connection that acquired it.
     """
-    lock_acquired = False
+    if session is None:
+        return await _submit_sbom(None, request, claims)
+
+    if not isinstance(session.bind, AsyncEngine):
+        raise TypeError("SBOM ingestion requires a session bound to an AsyncEngine")
+
+    async with _repository_ingestion_session(session.bind, claims["repository"]) as locked_session:
+        return await _submit_sbom(locked_session, request, claims)
+
+
+async def _submit_sbom(
+    session: AsyncSession | None,
+    request: Request,
+    claims: dict[str, Any],
+) -> SbomAcceptedResponse:
+    """
+    Read the request body, hand it to ``handle_sbom_submission``, and map its errors to HTTP responses.
+    """
+    raw_body = await request.body()
 
     try:
-        if session is not None:
-            lock_acquired = await session.scalar(
-                text("SELECT pg_try_advisory_lock(hashtext(:namespace), hashtext(:repository_claim))"),
-                {
-                    "namespace": _SBOM_INGESTION_ADVISORY_LOCK_NAMESPACE,
-                    "repository_claim": str(claims["repository"]).lower(),
-                },
-            )
-            if not lock_acquired:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail={
-                        "error": "Concurrent SBOM submission",
-                        "repository": claims["repository"],
-                    },
-                )
-
-        raw_body = await request.body()
-
-        try:
-            result = await handle_sbom_submission(session, raw_body, claims)
-        except SpdxValidationError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail={"error": exc.detail, "messages": exc.messages},
-            ) from exc
-        except SbomQueueingError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=str(exc),
-            ) from exc
-
-        return result
-
-    finally:
-        if session is not None and lock_acquired:
-            await session.execute(
-                text("SELECT pg_advisory_unlock(hashtext(:namespace), hashtext(:repository_claim))"),
-                {
-                    "namespace": _SBOM_INGESTION_ADVISORY_LOCK_NAMESPACE,
-                    "repository_claim": str(claims["repository"]).lower(),
-                },
-            )
+        return await handle_sbom_submission(session, raw_body, claims)
+    except SpdxValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"error": exc.detail, "messages": exc.messages},
+        ) from exc
+    except SbomQueueingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get(
