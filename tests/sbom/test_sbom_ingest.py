@@ -33,8 +33,8 @@ import pytest
 from fastapi import HTTPException
 from httpx2 import ASGITransport, AsyncClient
 from jwt import PyJWKClientError
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from pg_atlas.auth.oidc import verify_github_oidc_token
@@ -52,8 +52,11 @@ FIXTURES = Path(__file__).parent / "data_fixtures"
 async def test_ingest_sbom_conflict_does_not_read_request_body(mocker: Any) -> None:
     """Lock contention returns 409 before the request body is consumed."""
 
+    connection = mocker.AsyncMock()
+    connection.scalar.return_value = False
     session = mocker.MagicMock()
-    session.scalar = mocker.AsyncMock(return_value=False)
+    session.bind = mocker.MagicMock(spec=AsyncEngine)
+    session.bind.connect.return_value.__aenter__.return_value = connection
     request = mocker.MagicMock()
     request.body = mocker.AsyncMock(return_value=b"{}")
 
@@ -288,6 +291,74 @@ async def test_valid_sbom_with_db_queues_processing(
         MOCK_OIDC_CLAIMS["repository"],
         expected_status=SubmissionStatus.pending,
     )
+
+
+@pytest.fixture
+async def pooled_sessions(
+    authenticated_db_client: tuple[AsyncClient, AsyncSession],
+) -> AsyncGenerator[None, None]:
+    """
+    Serve the route handler's sessions from a connection pool, as in production.
+
+    ``NullPool`` closes a connection as soon as it is released, which also drops
+    its advisory locks. A pooled connection stays open and keeps them.
+    """
+
+    database_url = get_test_database_url()
+    assert database_url is not None
+    engine = create_async_engine(database_url)
+    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def _pooled_override() -> AsyncGenerator[AsyncSession, None]:
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[maybe_db_session] = _pooled_override
+
+    # Leave two idle connections in the pool. It hands them out in FIFO order,
+    # so a connection that was just released is not the next one checked out.
+    async with engine.connect() as first, engine.connect() as second:
+        await first.execute(text("SELECT 1"))
+        await second.execute(text("SELECT 1"))
+
+    yield
+    await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_status"),
+    [("valid.spdx.json", 202), ("invalid.spdx.json", 422)],
+)
+async def test_repository_lock_is_released_with_pooled_connections(
+    authenticated_db_client: tuple[AsyncClient, AsyncSession],
+    pooled_sessions: None,
+    cleanup_db_rows_for_authenticated_client_tests: None,
+    mocker: Any,
+    fixture_name: str,
+    expected_status: int,
+) -> None:
+    """
+    The repository lock does not outlive the request that acquired it.
+    """
+
+    client, observer = authenticated_db_client
+    mocker.patch("pg_atlas.ingestion.persist.defer_sbom_processing", new=mocker.AsyncMock())
+
+    response = await client.post(
+        "/ingest/sbom",
+        content=(FIXTURES / fixture_name).read_bytes(),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == expected_status
+
+    # The observer has its own connection, so it can only take the lock when no
+    # pooled connection still holds it.
+    lock_is_free = await observer.scalar(
+        text("SELECT pg_try_advisory_xact_lock(hashtext(:namespace), hashtext(:repository_claim))"),
+        {"namespace": "sbom-ingestion", "repository_claim": MOCK_OIDC_CLAIMS["repository"].lower()},
+    )
+    await observer.rollback()
+    assert lock_is_free is True
 
 
 async def test_duplicate_sbom_does_not_enqueue_again(
