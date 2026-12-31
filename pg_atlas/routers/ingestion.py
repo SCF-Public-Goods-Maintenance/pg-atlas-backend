@@ -106,6 +106,7 @@ class SbomSubmissionListResponse(BaseModel):
         **error_responses(
             http401="Authorization header is missing or malformed.",
             http403="OIDC token validation failed.",
+            http409="Concurrent SBOM ingestion for the same repository.",
             http503="The SBOM could not be persisted or queued.",
         ),
         status.HTTP_422_UNPROCESSABLE_CONTENT: {

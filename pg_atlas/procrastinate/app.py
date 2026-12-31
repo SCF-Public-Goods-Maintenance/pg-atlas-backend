@@ -54,7 +54,7 @@ _dsn = get_database_url()
 logger.info(f"Opening Procrastinate connection to {_dsn.split('@')[-1]}")
 app = procrastinate.App(
     connector=procrastinate.PsycopgConnector(conninfo=_dsn),
-    import_paths=["pg_atlas.procrastinate.tasks"],
+    import_paths=["pg_atlas.procrastinate.tasks", "pg_atlas.procrastinate.monitoring_tasks"],
 )
 """
 The Procrastinate application instance.

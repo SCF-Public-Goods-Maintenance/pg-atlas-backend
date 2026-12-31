@@ -33,6 +33,7 @@ import psycopg
 
 from pg_atlas.instruments.tee import run_with_tee
 from pg_atlas.procrastinate.app import app, get_database_url, mark_stalled_jobs_failed
+from pg_atlas.procrastinate.monitoring_tasks import capture_task_monitoring_snapshot
 
 logging.basicConfig(
     level=logging.INFO,
@@ -123,55 +124,66 @@ async def process_queue(
             used when fetching stalled jobs.
     """
     logger.info(f"Starting worker: queue={queue_name} concurrency={concurrency} wait={wait}")
+    await capture_task_monitoring_snapshot(
+        scheduled_at=None,
+        source="start",
+        worker_queue=queue_name,
+    )
     status_counts_before = _queue_status_counts(queue_name)
     failed_stalled_jobs = await mark_stalled_jobs_failed(queue_name, stale_worker_seconds)
     if failed_stalled_jobs > 0:
         logger.warning(f"Marked {failed_stalled_jobs} stalled jobs as failed in queue {queue_name}")
 
-    if wait:
-        async with app.open_async():
-            await app.run_worker_async(
-                queues=[queue_name],
-                concurrency=concurrency,
-                wait=True,
-            )
-    else:
-        for round_number in range(1, drain_rounds + 1):
-            pending_before = _pending_jobs_count(queue_name)
-            if pending_before == 0:
-                logger.info(f"Queue {queue_name} is empty before round {round_number}")
-                break
-
-            logger.info(f"Drain round {round_number}/{drain_rounds} for queue {queue_name} (pending={pending_before})")
-
+    try:
+        if wait:
             async with app.open_async():
                 await app.run_worker_async(
-                    queues=[queue_name],
+                    queues=[queue_name, "task-monitoring"],
                     concurrency=concurrency,
-                    wait=False,
+                    wait=True,
+                )
+        else:
+            for round_number in range(1, drain_rounds + 1):
+                pending_before = _pending_jobs_count(queue_name)
+                if pending_before == 0:
+                    logger.info(f"Queue {queue_name} is empty before round {round_number}")
+                    break
+
+                logger.info(f"Drain round {round_number}/{drain_rounds} for queue {queue_name} (pending={pending_before})")
+
+                async with app.open_async():
+                    await app.run_worker_async(
+                        queues=[queue_name, "task-monitoring"],
+                        concurrency=concurrency,
+                        wait=False,
+                    )
+
+                pending_after = _pending_jobs_count(queue_name)
+                if pending_after == 0:
+                    logger.info(f"Queue {queue_name} drained after round {round_number}")
+                    break
+
+            else:
+                logger.warning(
+                    f"Queue {queue_name} still has pending jobs after {drain_rounds} rounds; consider rerunning the worker"
                 )
 
-            pending_after = _pending_jobs_count(queue_name)
-            if pending_after == 0:
-                logger.info(f"Queue {queue_name} drained after round {round_number}")
-                break
+            status_counts_after = _queue_status_counts(queue_name)
+            status_counts = status_counts_after - status_counts_before
 
-        else:
-            logger.warning(
-                f"Queue {queue_name} still has pending jobs after {drain_rounds} rounds; consider rerunning the worker"
+            logger.info(
+                f"Queue {queue_name} final status counts: todo={status_counts['todo']} "
+                f"doing={status_counts['doing']} succeeded={status_counts['succeeded']} failed={status_counts['failed']} "
+                f"cancelled={status_counts['cancelled']} aborted={status_counts['aborted']}"
             )
 
-        # subtract before counts from after counts
-        status_counts_after = _queue_status_counts(queue_name)
-        status_counts = status_counts_after - status_counts_before
-
-        logger.info(
-            f"Queue {queue_name} final status counts: todo={status_counts['todo']} "
-            f"doing={status_counts['doing']} succeeded={status_counts['succeeded']} failed={status_counts['failed']} "
-            f"cancelled={status_counts['cancelled']} aborted={status_counts['aborted']}"
+    finally:
+        await capture_task_monitoring_snapshot(
+            scheduled_at=None,
+            source="exit",
+            worker_queue=queue_name,
         )
-
-    logger.info(f"Worker finished: queue={queue_name}")
+        logger.info(f"Worker finished: queue={queue_name}")
 
 
 def main() -> None:
