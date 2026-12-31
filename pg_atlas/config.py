@@ -161,6 +161,9 @@ class Settings(BaseSettings):
     GITLOG_RATE_LIMIT_INITIAL_BACKOFF_SECONDS: float = 2.0
     GITLOG_RATE_LIMIT_MAX_BACKOFF_SECONDS: float = 60.0
 
+    # --- Task queue monitoring ---
+    PROCRASTINATE_JOB_RETENTION_DAYS: int = Field(default=84, gt=0)
+
     @model_validator(mode="after")
     def validate_filebase_settings(self) -> Settings:
         """

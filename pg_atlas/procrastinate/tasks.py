@@ -128,7 +128,11 @@ async def defer_with_lock(task: Any, queueing_lock: str, **kwargs: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="sbom")
+@app.task(
+    name="process_sbom_submission",
+    aliases=["pg_atlas.procrastinate.tasks.process_sbom_submission"],
+    queue="sbom",
+)
 async def process_sbom_submission(
     repository_claim: str,
     expected_status: str = SubmissionStatus.pending.value,
@@ -217,7 +221,11 @@ async def process_sbom_submission(
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="gitlog")
+@app.task(
+    name="process_gitlog_batch",
+    aliases=["pg_atlas.procrastinate.tasks.process_gitlog_batch"],
+    queue="gitlog",
+)
 async def process_gitlog_batch(repo_ids: list[int], seed_run_ordinal: int = 0) -> None:
     """Process one gitlog batch using settings-driven runtime behavior."""
 
@@ -230,7 +238,12 @@ async def process_gitlog_batch(repo_ids: list[int], seed_run_ordinal: int = 0) -
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="opengrants", queueing_lock="sync_opengrants")
+@app.task(
+    name="sync_opengrants",
+    aliases=["pg_atlas.procrastinate.tasks.sync_opengrants"],
+    queue="opengrants",
+    queueing_lock="sync_opengrants",
+)
 async def sync_opengrants(
     extended_universe: bool = False,
     canonical_ids: list[str] | None = None,
@@ -306,7 +319,11 @@ async def sync_opengrants(
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="opengrants")
+@app.task(
+    name="process_project",
+    aliases=["pg_atlas.procrastinate.tasks.process_project"],
+    queue="opengrants",
+)
 async def process_project(
     canonical_id: str,
     display_name: str,
@@ -450,7 +467,11 @@ async def process_project(
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="opengrants")
+@app.task(
+    name="demote_fork_repo_to_redirect",
+    aliases=["pg_atlas.procrastinate.tasks.demote_fork_repo_to_redirect"],
+    queue="opengrants",
+)
 async def demote_fork_repo_to_redirect(github_repo_url: str) -> None:
     """Demote a tracked GitHub fork to a redirect to its best available upstream vertex."""
     repo_full_name = urlsplit(github_repo_url).path.strip("/")
@@ -525,7 +546,11 @@ async def demote_fork_repo_to_redirect(github_repo_url: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="opengrants")
+@app.task(
+    name="crawl_github_repo",
+    aliases=["pg_atlas.procrastinate.tasks.crawl_github_repo"],
+    queue="opengrants",
+)
 async def crawl_github_repo(
     owner: str,
     repo: str,
@@ -752,7 +777,11 @@ async def crawl_github_repo(
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="registry-crawl")
+@app.task(
+    name="crawl_package_registry",
+    aliases=["pg_atlas.procrastinate.tasks.crawl_package_registry"],
+    queue="registry-crawl",
+)
 async def crawl_package_registry(
     system: str,
     package_names: list[str],
@@ -807,7 +836,11 @@ async def crawl_package_registry(
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="registry-crawl")
+@app.task(
+    name="crawl_github_dependents",
+    aliases=["pg_atlas.procrastinate.tasks.crawl_github_dependents"],
+    queue="registry-crawl",
+)
 async def crawl_github_dependents(
     owner: str,
     repo: str,
@@ -861,7 +894,11 @@ async def crawl_github_dependents(
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="opengrants")
+@app.task(
+    name="collect_maintenance_signals",
+    aliases=["pg_atlas.procrastinate.tasks.collect_maintenance_signals"],
+    queue="opengrants",
+)
 async def collect_maintenance_signals(
     owner: str,
     repo: str,
@@ -919,7 +956,11 @@ async def _repo_belongs_to_pg_award_project(owner: str, repo: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-@app.task(queue="package-deps")
+@app.task(
+    name="crawl_package_deps",
+    aliases=["pg_atlas.procrastinate.tasks.crawl_package_deps"],
+    queue="package-deps",
+)
 async def crawl_package_deps(
     system: str,
     package_name: str,

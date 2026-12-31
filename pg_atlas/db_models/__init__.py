@@ -26,6 +26,11 @@ from pg_atlas.db_models.gitlog_artifact import GitLogArtifact
 from pg_atlas.db_models.project import Project
 from pg_atlas.db_models.repo_vertex import ExternalRepo, RedirectVertex, Repo, RepoVertex
 from pg_atlas.db_models.sbom_submission import SbomSubmission
+from pg_atlas.db_models.task_monitoring import (
+    GroupedRowCount,
+    TaskMonitoringSnapshot,
+    TaskStatusCount,
+)
 
 __all__ = [
     "PgBase",
@@ -41,4 +46,7 @@ __all__ = [
     "GithubDependentsCrawlRun",
     "GithubDependentObservation",
     "SbomSubmission",
+    "TaskMonitoringSnapshot",
+    "TaskStatusCount",
+    "GroupedRowCount",
 ]
